@@ -1,0 +1,9 @@
+model_name: Holt-Winters ETS
+model_type: ETS
+product_group: Gadgets
+region: North
+features_used:
+- trend
+- seasonality
+author: demo
+description: Dummy Holt-Winters ETS forecast for Gadgets/North.

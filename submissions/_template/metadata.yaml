@@ -1,0 +1,12 @@
+# Copy this folder to submissions/<your_model_id>/ and fill it in.
+# <your_model_id> should be unique, e.g. ets__widgets__north
+model_name: My Model Name          # human-readable name shown on the scoreboard
+model_type: ETS                    # ETS | SARIMA | ML | Baseline | ...
+product_group: Widgets             # must match values in the ground truth
+region: North                      # must match values in the ground truth
+features_used:                     # free-form list of features the model used
+  - lag12
+  - trend
+  - promo
+author: your_name
+description: One line about the approach.

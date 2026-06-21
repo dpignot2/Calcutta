@@ -1,0 +1,11 @@
+model_name: GBM (LightGBM)
+model_type: ML
+product_group: Widgets
+region: North
+features_used:
+- lag1
+- lag12
+- calendar
+- promo
+author: demo
+description: Dummy GBM (LightGBM) forecast for Widgets/North.

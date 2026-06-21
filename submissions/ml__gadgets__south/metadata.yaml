@@ -1,0 +1,11 @@
+model_name: GBM (LightGBM)
+model_type: ML
+product_group: Gadgets
+region: South
+features_used:
+- lag1
+- lag12
+- calendar
+- promo
+author: demo
+description: Dummy GBM (LightGBM) forecast for Gadgets/South.

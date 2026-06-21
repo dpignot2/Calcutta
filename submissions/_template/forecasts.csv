@@ -1,0 +1,13 @@
+origin,date,forecast,sample
+# origin = the forecast origin (month cutoff); date = the target month.
+# sample = "in"  -> in-sample fitted value (date <= origin)
+# sample = "out" -> out-of-sample forecast (date  > origin); horizon is derived.
+# Provide several origins so the model is evaluated across many origins, and
+# forecast out to at least 15 months so the 13-15 month window is covered.
+2024-06-01,2024-05-01,1820.0,in
+2024-06-01,2024-06-01,1900.0,in
+2024-06-01,2024-07-01,1990.0,out
+2024-06-01,2024-08-01,2050.0,out
+2024-06-01,2025-07-01,2100.0,out
+2024-06-01,2025-08-01,2180.0,out
+2024-06-01,2025-09-01,2240.0,out

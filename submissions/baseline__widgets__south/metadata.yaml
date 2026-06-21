@@ -1,0 +1,8 @@
+model_name: Seasonal Naive
+model_type: Baseline
+product_group: Widgets
+region: South
+features_used:
+- lag12
+author: demo
+description: Dummy Seasonal Naive forecast for Widgets/South.

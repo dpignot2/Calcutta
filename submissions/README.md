@@ -22,6 +22,11 @@ submissions/
    - **`sample`** — `in` for in-sample fitted values (`date <= origin`),
      `out` for out-of-sample forecasts (`date > origin`).
    - The **horizon** (months from origin) is derived automatically.
+   - **Optional quantiles** — add `q10`, `q50`, `q90` (or any `qNN` percentile,
+     e.g. `q25`, `q75`) for out-of-sample rows to submit prediction intervals.
+     They're scored with pinball / weighted-quantile loss (WQL) and drawn as a
+     fan chart. Leave them blank for in-sample rows; omit them entirely for a
+     point-only submission (everything still works).
 4. Include **multiple origins** so your model is judged across many origins,
    and forecast at least **15 months** out so the 13-15 month window is scored.
 5. Commit and push. CI scores everything and updates the scoreboard.

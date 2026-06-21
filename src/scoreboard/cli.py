@@ -18,7 +18,8 @@ from .scoring import build_eval_frame, compute_model_metrics, rank_leaderboard, 
 LEADERBOARD_COLS = [
     "rank", "model_name", "model_type", "features_used",
     "window_wape", "window_bias", "oos_wape", "oos_mase", "oos_bias",
-    "oos_wape_std", "insample_wape", "n_origins", "composite_score",
+    "oos_wape_std", "oos_wql", "oos_pi_coverage", "insample_wape",
+    "n_origins", "composite_score",
 ]
 
 PRETTY = {
@@ -26,6 +27,7 @@ PRETTY = {
     "features_used": "Features", "window_wape": "Window WAPE% (13-15mo)",
     "window_bias": "Window Bias%", "oos_wape": "OOS WAPE%", "oos_mase": "OOS MASE",
     "oos_bias": "OOS Bias%", "oos_wape_std": "OOS WAPE std (stability)",
+    "oos_wql": "OOS WQL% (quantile)", "oos_pi_coverage": "PI coverage%",
     "insample_wape": "In-sample WAPE%", "n_origins": "#Origins",
     "composite_score": "Composite",
 }
@@ -50,7 +52,11 @@ def write_markdown(leaderboard: pd.DataFrame, out_path: Path) -> None:
     for (pg, region), grp in leaderboard.groupby(["product_group", "region"]):
         lines.append(f"## {pg} — {region}")
         lines.append("")
-        cols = [c for c in LEADERBOARD_COLS if c in grp.columns]
+        # Keep listed columns, but hide quantile columns when nobody submitted them.
+        cols = [
+            c for c in LEADERBOARD_COLS
+            if c in grp.columns and not (c in ("oos_wql", "oos_pi_coverage") and grp[c].isna().all())
+        ]
         tbl = _fmt(grp[cols]).rename(columns=PRETTY)
         lines.append(tbl.to_markdown(index=False))
         lines.append("")
@@ -74,11 +80,18 @@ def generate_plots(eval_df, actuals, window_df, leaderboard, top_n: int) -> list
         origins = sorted(
             eval_df[(eval_df["product_group"] == pg) & (eval_df["region"] == region)]["origin"].dropna().unique()
         )
+        best_id = top.iloc[0]["submission_id"]
         for origin in origins:
             ts = pd.Timestamp(origin)
             p = config.PLOTS_DIR / f"{tag}__origin_{ts.date()}.png"
             plotting.plot_origin_paths(eval_df, actuals, pg, region, origin, ids, p)
             paths.append(p)
+
+            # Fan chart of the top model's prediction intervals (if submitted).
+            if plotting.has_quantiles(eval_df, best_id):
+                pf = config.PLOTS_DIR / f"{tag}__fan_{ts.date()}.png"
+                plotting.plot_fan_chart(eval_df, actuals, pg, region, origin, best_id, pf)
+                paths.append(pf)
     return paths
 
 

@@ -5,7 +5,37 @@ import numpy as np
 import pandas as pd
 
 from . import config, metrics
-from .io import Submission
+from .io import Submission, quantile_columns
+
+
+def _quantile_metrics(oos: pd.DataFrame) -> dict:
+    """Probabilistic metrics for one model's out-of-sample rows.
+
+    Returns weighted quantile loss (WQL%, normalised by mean demand so it is
+    comparable across series), plus the empirical coverage of the widest
+    submitted interval and that interval's nominal level. NaNs when the model
+    submitted no quantile columns.
+    """
+    qcols = {c: t for c, t in quantile_columns(oos.columns).items() if oos[c].notna().any()}
+    if not qcols:
+        return {"oos_wql": np.nan, "oos_pi_coverage": np.nan, "oos_pi_nominal": np.nan}
+
+    pin = []
+    for col, tau in qcols.items():
+        rows = oos.dropna(subset=[col, "actual"])
+        pin.append(metrics.pinball_loss(rows["actual"], rows[col], tau))
+    mean_demand = oos["actual"].mean()
+    wql = float(np.mean(pin) / mean_demand * 100.0) if mean_demand else np.nan
+
+    # Coverage of the widest interval (lowest vs highest submitted quantile).
+    lo_col = min(qcols, key=qcols.get)
+    hi_col = max(qcols, key=qcols.get)
+    nominal = (qcols[hi_col] - qcols[lo_col]) * 100.0
+    coverage = (
+        metrics.interval_coverage(oos["actual"], oos[lo_col], oos[hi_col])
+        if lo_col != hi_col else np.nan
+    )
+    return {"oos_wql": wql, "oos_pi_coverage": coverage, "oos_pi_nominal": nominal}
 
 
 def build_eval_frame(
@@ -144,6 +174,8 @@ def compute_model_metrics(
                 "oos_bias": metrics.bias(oos["actual"], oos["forecast"]),
                 # --- Stability across origins (lower = more consistent)
                 "oos_wape_std": float(oo.std()) if len(oo) > 1 else np.nan,
+                # --- Probabilistic (only populated if quantile columns submitted)
+                **_quantile_metrics(oos),
                 # --- In-sample fit
                 "insample_wape": metrics.wape(ins["actual"], ins["forecast"]),
                 "insample_mase": metrics.mase(ins["actual"], ins["forecast"], scale),

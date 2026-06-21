@@ -1,7 +1,8 @@
 """Loading & validation of ground truth and model submissions."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -13,6 +14,19 @@ from . import config
 META_REQUIRED = {"model_name", "model_type", "product_group", "region"}
 FORECAST_REQUIRED = {"origin", "date", "forecast", "sample"}
 VALID_SAMPLE = {"in", "out"}
+
+# Optional probabilistic columns: q10, q50, q90, ... -> quantile levels .10/.50/.90
+QUANTILE_COL_RE = re.compile(r"^q(\d{1,3})$")
+
+
+def quantile_columns(columns) -> dict[str, float]:
+    """Map any qNN columns to their tau level, e.g. {'q10': 0.10, 'q90': 0.90}."""
+    out: dict[str, float] = {}
+    for c in columns:
+        m = QUANTILE_COL_RE.match(str(c))
+        if m:
+            out[c] = int(m.group(1)) / 100.0
+    return out
 
 
 @dataclass
@@ -33,6 +47,7 @@ class Submission:
     features_used: list[str]
     metadata: dict
     forecasts: pd.DataFrame
+    quantile_levels: dict[str, float] = field(default_factory=dict)
 
 
 def load_ground_truth(path: Path = config.GROUND_TRUTH_PATH) -> pd.DataFrame:
@@ -91,6 +106,8 @@ def load_submission(folder: Path) -> Submission:
     if isinstance(features, str):
         features = [features]
 
+    qlevels = quantile_columns(fc.columns)
+
     return Submission(
         submission_id=folder.name,
         model_name=meta["model_name"],
@@ -100,6 +117,7 @@ def load_submission(folder: Path) -> Submission:
         features_used=list(features),
         metadata=meta,
         forecasts=fc,
+        quantile_levels=qlevels,
     )
 
 

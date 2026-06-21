@@ -93,8 +93,27 @@ Better, and what this tool ranks on:
 **On aggregating over origins:** don't reduce to a single mean and stop. Accuracy
 degrades with horizon and varies by origin, so we also measure **stability** —
 the standard deviation of out-of-sample WAPE across origins. A model that is
-usually great but occasionally terrible is risky; this surfaces that. (If you
-later add prediction intervals, **pinball/quantile loss** is the natural add-on.)
+usually great but occasionally terrible is risky; this surfaces that.
+
+### Probabilistic forecasts: pinball loss / WQL (optional)
+If a submission includes quantile columns (`q10`, `q50`, `q90`, … — see
+[`submissions/README.md`](submissions/README.md)), it is also scored on its
+**prediction intervals**:
+
+- **Pinball loss** (a.k.a. quantile loss) scores each quantile: it penalises
+  under-forecasting at weight `tau` and over-forecasting at `1−tau`, so it is
+  minimised by an honestly-calibrated quantile. (At `tau=0.5` it's just ½·MAE.)
+- **OOS WQL%** — weighted quantile loss: the mean pinball loss across the
+  submitted quantiles, normalised by mean demand so it's comparable across
+  series. This is the M5-Uncertainty competition's headline metric.
+- **PI coverage%** — the share of actuals that fell inside the widest submitted
+  interval. Compare to its nominal level (e.g. P10-P90 → 80%); far below means
+  intervals are too tight, far above means too wide.
+
+These are **reported but not part of the default rank** (your priorities were
+window > out-of-sample > stability). Point-only submissions are unaffected.
+The dashboard draws a **fan chart** of the top model's intervals; CI saves one
+per origin as `output/plots/<group>__<region>__fan_<origin>.png`.
 
 ### How the ranking is built
 Within each *product group × region*, models are ranked on three pillars, each
@@ -118,10 +137,13 @@ them in one place.
   are overlaid on the ground truth, with the 13-15 month window shaded.
 - **All-origins window view** — predicted vs actual 13-15 month cumulative demand
   at every origin, so you can see which model tracks the window total consistently.
+- **Fan chart** — for the top model at a chosen origin, the prediction-interval
+  bands (P10-P90, P25-P75, …) around the median, the visual companion to WQL.
+  Shown when the model submitted quantiles.
 
-Both are available in the Streamlit dashboard via the **Origin** selector
+All are available in the Streamlit dashboard via the **Origin** selector
 (a specific origin *or* "All origins"), with a slider for how many top models to
-overlay. Static PNGs of the same plots are written to `output/plots/` by CI.
+overlay and a fan-chart toggle. Static PNGs are written to `output/plots/` by CI.
 
 ---
 
@@ -144,6 +166,7 @@ tests/               metric unit tests
 ```
 
 ## Suggestions for later
-- Probabilistic submissions + **pinball loss** if models output quantiles.
 - Per-horizon error curves (accuracy vs horizon) on the dashboard.
 - A held-out "final" set of origins to discourage overfitting the scoreboard.
+- Optionally fold WQL into the composite rank if interval quality should affect
+  standings (one weight change in `config.py`).

@@ -30,6 +30,9 @@ ORIGINS = ["2023-06-01", "2023-12-01", "2024-06-01", "2024-12-01", "2025-06-01"]
 MAX_H = 18
 TRAIN_WINDOW = 24  # months of in-sample fit emitted per origin
 
+# Quantile levels emitted as q10/q25/q50/q75/q90 columns, with normal z-scores.
+QUANTILE_Z = {"q10": -1.2816, "q25": -0.6745, "q50": 0.0, "q75": 0.6745, "q90": 1.2816}
+
 # (model_name, model_type, features, bias_per_month, noise_frac, lag_skill)
 # bias_per_month: systematic drift in forecast as horizon grows (fraction)
 # noise_frac: random noise as fraction of level
@@ -67,6 +70,11 @@ def make_forecast(truth: pd.DataFrame, pg: str, region: str, origin: pd.Timestam
     s = truth[(truth["product_group"] == pg) & (truth["region"] == region)].set_index("date")["actual"]
     rows = []
 
+    cols = ["origin", "date", "forecast", "sample", *QUANTILE_Z]
+
+    def blank_quantiles() -> dict:
+        return {q: np.nan for q in QUANTILE_Z}
+
     # In-sample fitted values over the training window before the origin.
     train_dates = pd.date_range(origin - pd.DateOffset(months=TRAIN_WINDOW),
                                 origin, freq="MS")
@@ -74,9 +82,10 @@ def make_forecast(truth: pd.DataFrame, pg: str, region: str, origin: pd.Timestam
         if d not in s.index:
             continue
         fitted = s[d] * RNG.normal(1.0, noise_frac * 0.6)
-        rows.append((origin, d, round(fitted, 1), "in"))
+        rows.append({"origin": origin, "date": d, "forecast": round(fitted, 1),
+                     "sample": "in", **blank_quantiles()})
 
-    # Out-of-sample forecasts, horizons 1..MAX_H.
+    # Out-of-sample forecasts (point + prediction intervals), horizons 1..MAX_H.
     for h in range(1, MAX_H + 1):
         d = origin + pd.DateOffset(months=h)
         if d not in s.index:
@@ -87,9 +96,14 @@ def make_forecast(truth: pd.DataFrame, pg: str, region: str, origin: pd.Timestam
         signal = lag_skill * actual + (1 - lag_skill) * lag
         drift = 1 + bias_pm * h                            # grows with horizon
         fc = signal * drift * RNG.normal(1.0, noise_frac)
-        rows.append((origin, d, round(max(0.0, fc), 1), "out"))
+        # Intervals widen with horizon; better (lower-noise) models -> tighter.
+        sigma = noise_frac * signal * drift * (1 + 0.04 * h)
+        quants = {q: round(max(0.0, fc + z * sigma), 1) for q, z in QUANTILE_Z.items()}
+        quants["q50"] = round(max(0.0, fc), 1)
+        rows.append({"origin": origin, "date": d, "forecast": round(max(0.0, fc), 1),
+                     "sample": "out", **quants})
 
-    return pd.DataFrame(rows, columns=["origin", "date", "forecast", "sample"])
+    return pd.DataFrame(rows, columns=cols)
 
 
 def slug(*parts: str) -> str:

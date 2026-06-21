@@ -1,13 +1,17 @@
-origin,date,forecast,sample
+origin,date,forecast,sample,q10,q50,q90
 # origin = the forecast origin (month cutoff); date = the target month.
 # sample = "in"  -> in-sample fitted value (date <= origin)
 # sample = "out" -> out-of-sample forecast (date  > origin); horizon is derived.
-# Provide several origins so the model is evaluated across many origins, and
-# forecast out to at least 15 months so the 13-15 month window is covered.
-2024-06-01,2024-05-01,1820.0,in
-2024-06-01,2024-06-01,1900.0,in
-2024-06-01,2024-07-01,1990.0,out
-2024-06-01,2024-08-01,2050.0,out
-2024-06-01,2025-07-01,2100.0,out
-2024-06-01,2025-08-01,2180.0,out
-2024-06-01,2025-09-01,2240.0,out
+# forecast = your point forecast (required).
+# OPTIONAL probabilistic columns: q10, q50, q90, q25, q75, ... (any qNN percentile).
+#   Provide them only for out-of-sample rows; leave blank for in-sample.
+#   If present they are scored with pinball / weighted-quantile loss (WQL) and
+#   plotted as a fan chart. Omit them entirely for a point-only submission.
+# Provide several origins, and forecast out to at least 15 months (13-15 window).
+2024-06-01,2024-05-01,1820.0,in,,,
+2024-06-01,2024-06-01,1900.0,in,,,
+2024-06-01,2024-07-01,1990.0,out,1850.0,1990.0,2140.0
+2024-06-01,2024-08-01,2050.0,out,1900.0,2050.0,2210.0
+2024-06-01,2025-07-01,2100.0,out,1880.0,2100.0,2330.0
+2024-06-01,2025-08-01,2180.0,out,1940.0,2180.0,2430.0
+2024-06-01,2025-09-01,2240.0,out,1980.0,2240.0,2510.0

@@ -59,3 +59,27 @@ def test_smape_bounded():
     a = np.array([1.0, 1000.0])
     f = np.array([1000.0, 1.0])
     assert 0 <= metrics.smape(a, f) <= 200
+
+
+def test_pinball_median_equals_half_mae():
+    a = np.array([10.0, 20.0, 30.0])
+    f = np.array([12.0, 18.0, 33.0])  # abs errors 2,2,3 -> MAE 7/3
+    assert metrics.pinball_loss(a, f, 0.5) == pytest.approx(metrics.mae(a, f) / 2)
+
+
+def test_pinball_penalises_under_forecast_more_at_high_tau():
+    a = np.array([100.0])
+    under = np.array([90.0])   # forecast below actual
+    over = np.array([110.0])   # forecast above actual
+    # At tau=0.9 the model is pushed high, so under-forecasting hurts more.
+    assert metrics.pinball_loss(a, under, 0.9) > metrics.pinball_loss(a, over, 0.9)
+    # Minimised by the matching quantile: a perfect quantile call costs 0.
+    assert metrics.pinball_loss(a, a, 0.9) == 0
+
+
+def test_interval_coverage():
+    a = np.array([5.0, 15.0, 25.0, 35.0])
+    lo = np.array([0.0, 10.0, 30.0, 30.0])
+    hi = np.array([10.0, 20.0, 40.0, 32.0])
+    # inside: 5 in [0,10] yes, 15 in [10,20] yes, 25 in [30,40] no, 35 in [30,32] no
+    assert metrics.interval_coverage(a, lo, hi) == pytest.approx(50.0)

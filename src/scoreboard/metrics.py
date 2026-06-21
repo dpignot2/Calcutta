@@ -112,6 +112,36 @@ def seasonal_naive_scale_sq(series: ArrayLike, season: int = 12) -> float:
     return scale if scale > 0 else np.nan
 
 
+def pinball_loss(actual: ArrayLike, q_forecast: ArrayLike, tau: float) -> float:
+    """Mean pinball (a.k.a. quantile) loss for quantile level ``tau`` in (0, 1).
+
+    For each point: tau*(a-q) if the actual is at/above the quantile forecast,
+    else (1-tau)*(q-a). Minimised when ``q`` is the true tau-quantile, so it
+    rewards honestly-calibrated quantile forecasts. tau=0.5 reduces to 0.5*MAE.
+    """
+    a, f = _clean(actual, q_forecast)
+    if a.size == 0:
+        return np.nan
+    diff = a - f
+    return float(np.mean(np.where(diff >= 0, tau * diff, (tau - 1) * diff)))
+
+
+def interval_coverage(actual: ArrayLike, lower: ArrayLike, upper: ArrayLike) -> float:
+    """Empirical coverage (%) of a prediction interval [lower, upper].
+
+    Compare against the interval's *nominal* coverage (e.g. P10-P90 -> 80%):
+    much lower => intervals too tight, much higher => too wide.
+    """
+    a = np.asarray(actual, dtype=float)
+    lo = np.asarray(lower, dtype=float)
+    hi = np.asarray(upper, dtype=float)
+    mask = ~(np.isnan(a) | np.isnan(lo) | np.isnan(hi))
+    if mask.sum() == 0:
+        return np.nan
+    a, lo, hi = a[mask], lo[mask], hi[mask]
+    return float(np.mean((a >= lo) & (a <= hi)) * 100.0)
+
+
 def mase(actual: ArrayLike, forecast: ArrayLike, scale: float) -> float:
     """Mean Absolute Scaled Error. scale = seasonal_naive_scale(history)."""
     if scale is None or np.isnan(scale) or scale == 0:

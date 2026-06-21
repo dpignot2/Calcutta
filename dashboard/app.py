@@ -91,11 +91,23 @@ if origin_choice == "All origins":
         "13-15 month window (the highest-weighted metric)."
     )
 else:
-    fig = plotting.plot_origin_paths(
-        eval_df, actuals, pg, region, pd.Timestamp(origin_choice), ids
+    origin_ts = pd.Timestamp(origin_choice)
+    best_id = top.iloc[0]["submission_id"]
+    fan = (
+        st.checkbox("Prediction-interval fan chart (top model)", value=False)
+        if plotting.has_quantiles(eval_df, best_id) else False
     )
-    st.pyplot(fig, use_container_width=True)
-    st.caption("Out-of-sample forecast paths from the chosen origin; shaded band is the 13-15 month window.")
+    if fan:
+        fig = plotting.plot_fan_chart(eval_df, actuals, pg, region, origin_ts, best_id)
+        st.pyplot(fig, use_container_width=True)
+        st.caption(
+            f"Prediction intervals for the top model ({names[best_id]}) from the "
+            "chosen origin. Scored by pinball / weighted-quantile loss (WQL)."
+        )
+    else:
+        fig = plotting.plot_origin_paths(eval_df, actuals, pg, region, origin_ts, ids)
+        st.pyplot(fig, use_container_width=True)
+        st.caption("Out-of-sample forecast paths from the chosen origin; shaded band is the 13-15 month window.")
 
 with st.expander("All metrics (raw)"):
     st.dataframe(grp.round(3), hide_index=True, use_container_width=True)

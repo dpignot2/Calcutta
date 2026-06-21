@@ -12,7 +12,13 @@ import pandas as pd
 
 from . import config, plotting
 from .io import discover_submissions, load_ground_truth
-from .scoring import build_eval_frame, compute_model_metrics, rank_leaderboard, window_demand
+from .scoring import (
+    build_eval_frame,
+    compute_model_metrics,
+    per_horizon_metrics,
+    rank_leaderboard,
+    window_demand,
+)
 
 # Columns surfaced (in order) in the human-readable leaderboard.
 LEADERBOARD_COLS = [
@@ -41,16 +47,18 @@ def _fmt(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def write_markdown(leaderboard: pd.DataFrame, out_path: Path) -> None:
+    w = config.DEFAULT_WEIGHTS
     lines = ["# Forecast Model Scoreboard", ""]
     lines.append(
-        "_Ranking weights — 13-15mo window: "
-        f"{config.DEFAULT_WEIGHTS.window:.0%}, out-of-sample: "
-        f"{config.DEFAULT_WEIGHTS.oos:.0%}, stability across origins: "
-        f"{config.DEFAULT_WEIGHTS.stability:.0%}. Lower is better for all metrics._"
+        f"_Ranking weights — 13-15mo window: {w.window:.0%}, out-of-sample: "
+        f"{w.oos:.0%}, stability across origins: {w.stability:.0%}, "
+        f"prediction-interval quality (WQL): {w.quantile:.0%}. "
+        "Lower is better for all metrics._"
     )
     lines.append("")
-    for (pg, region), grp in leaderboard.groupby(["product_group", "region"]):
-        lines.append(f"## {pg} — {region}")
+    for keys, grp in leaderboard.groupby(config.SERIES_KEYS):
+        industry, pg, region = keys
+        lines.append(f"## {industry} · {pg} — {region}")
         lines.append("")
         # Keep listed columns, but hide quantile columns when nobody submitted them.
         cols = [
@@ -63,34 +71,44 @@ def write_markdown(leaderboard: pd.DataFrame, out_path: Path) -> None:
     out_path.write_text("\n".join(lines))
 
 
-def generate_plots(eval_df, actuals, window_df, leaderboard, top_n: int) -> list[Path]:
+def generate_plots(eval_df, actuals, window_df, per_horizon, leaderboard, top_n: int) -> list[Path]:
     paths: list[Path] = []
-    for (pg, region), grp in leaderboard.groupby(["product_group", "region"]):
+    for keys, grp in leaderboard.groupby(config.SERIES_KEYS):
+        industry, pg, region = keys
         top = grp.sort_values("rank").head(top_n)
         ids = top["submission_id"].tolist()
         names = dict(zip(top["submission_id"], top["model_name"]))
-        tag = f"{pg}__{region}".replace(" ", "")
+        tag = f"{industry}__{pg}__{region}".replace(" ", "")
 
         # All-origins window view.
         p = config.PLOTS_DIR / f"{tag}__window_all_origins.png"
-        plotting.plot_window_across_origins(window_df, pg, region, ids, names, p)
+        plotting.plot_window_across_origins(window_df, industry, pg, region, ids, names, p)
+        paths.append(p)
+
+        # Accuracy vs lead time (pooled over origins).
+        p = config.PLOTS_DIR / f"{tag}__horizon_curves.png"
+        plotting.plot_horizon_curves(per_horizon, industry, pg, region, ids, names, p)
         paths.append(p)
 
         # One path plot per origin.
         origins = sorted(
-            eval_df[(eval_df["product_group"] == pg) & (eval_df["region"] == region)]["origin"].dropna().unique()
+            eval_df[
+                (eval_df["industry"] == industry)
+                & (eval_df["product_group"] == pg)
+                & (eval_df["region"] == region)
+            ]["origin"].dropna().unique()
         )
         best_id = top.iloc[0]["submission_id"]
         for origin in origins:
             ts = pd.Timestamp(origin)
             p = config.PLOTS_DIR / f"{tag}__origin_{ts.date()}.png"
-            plotting.plot_origin_paths(eval_df, actuals, pg, region, origin, ids, p)
+            plotting.plot_origin_paths(eval_df, actuals, industry, pg, region, origin, ids, p)
             paths.append(p)
 
             # Fan chart of the top model's prediction intervals (if submitted).
             if plotting.has_quantiles(eval_df, best_id):
                 pf = config.PLOTS_DIR / f"{tag}__fan_{ts.date()}.png"
-                plotting.plot_fan_chart(eval_df, actuals, pg, region, origin, best_id, pf)
+                plotting.plot_fan_chart(eval_df, actuals, industry, pg, region, origin, best_id, pf)
                 paths.append(pf)
     return paths
 
@@ -106,20 +124,22 @@ def run(top_n: int = 5, make_plots: bool = True) -> dict:
     leaderboard = rank_leaderboard(model_metrics)
     eval_df = build_eval_frame(submissions, actuals)
     window_df = window_demand(eval_df)
+    per_horizon = per_horizon_metrics(eval_df)
 
     # Persist machine-readable + human-readable outputs.
     model_metrics.to_csv(config.OUTPUT_DIR / "model_metrics.csv", index=False)
     leaderboard.to_csv(config.OUTPUT_DIR / "leaderboard.csv", index=False)
     eval_df.to_csv(config.OUTPUT_DIR / "evaluation_long.csv", index=False)
     window_df.to_csv(config.OUTPUT_DIR / "window_demand.csv", index=False)
+    per_horizon.to_csv(config.OUTPUT_DIR / "per_horizon.csv", index=False)
     write_markdown(leaderboard, config.OUTPUT_DIR / "leaderboard.md")
 
     plots: list[Path] = []
     if make_plots:
-        plots = generate_plots(eval_df, actuals, window_df, leaderboard, top_n)
+        plots = generate_plots(eval_df, actuals, window_df, per_horizon, leaderboard, top_n)
 
     print(f"Scored {len(submissions)} submissions across "
-          f"{leaderboard.groupby(['product_group','region']).ngroups} group/regions.")
+          f"{leaderboard.groupby(config.SERIES_KEYS).ngroups} series.")
     print(f"Wrote leaderboard.md, leaderboard.csv and {len(plots)} plots to {config.OUTPUT_DIR}.")
     return {"leaderboard": leaderboard, "metrics": model_metrics, "plots": plots}
 

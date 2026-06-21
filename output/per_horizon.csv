@@ -1,0 +1,433 @@
+submission_id,model_name,industry,product_group,region,horizon,wape,mae,n
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,1,4.918424955743739,61.67999999999993,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,2,6.771416062655058,83.52000000000002,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,3,5.404029152477639,67.91999999999996,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,4,6.057184604655795,72.96,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,5,5.26848863558333,61.38000000000002,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,6,6.665111354377904,74.28,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,7,6.001192522184416,68.43999999999997,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,8,5.092753676268612,55.620000000000026,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,9,3.3723428814973957,37.979999999999976,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,10,5.712603062426382,65.95999999999997,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,11,6.730239315953844,80.60000000000005,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,12,2.65989881178002,32.27999999999997,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,13,6.121950847431772,80.26000000000002,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,14,8.920165913221801,114.8400000000001,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,15,3.8773698560649246,48.91999999999994,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,16,3.4031498619905807,41.91999999999998,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,17,5.964012850175609,71.66000000000001,5
+baseline__gadgets__north,Seasonal Naive,Consumer Electronics,Gadgets,North,18,3.272094983841508,37.26000000000001,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,1,4.676358124633986,54.3,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,2,5.358065516172364,62.219999999999956,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,3,3.12458951792986,38.06000000000004,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,4,5.596044175668926,64.96000000000001,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,5,3.8528374085060824,43.9,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,6,6.914337368616954,78.01999999999998,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,7,4.569524495677235,50.74000000000001,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,8,2.8937259923175405,31.639999999999986,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,9,4.772910319711459,54.52000000000005,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,10,4.9090591115774735,56.139999999999986,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,11,5.006522037621856,58.33999999999996,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,12,7.094232059020788,84.61999999999996,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,13,6.992892469948582,85.40000000000006,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,14,3.0446941240712877,36.800000000000026,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,15,3.451416518862952,43.200000000000024,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,16,8.121819050285774,98.62000000000003,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,17,6.5213334464331165,76.88000000000002,5
+baseline__gadgets__south,Seasonal Naive,Consumer Electronics,Gadgets,South,18,7.764038455005608,91.42000000000003,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,1,6.157959044932985,134.0600000000001,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,2,3.462590218317121,77.24000000000001,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,3,8.909883201771617,199.55999999999995,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,4,7.542525238556222,163.62000000000012,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,5,3.8221658019649025,83.10000000000014,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,6,9.66712522342944,206.59999999999997,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,7,5.001824458977745,106.92000000000007,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,8,5.743800104892487,122.66000000000004,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,9,7.2060299604189195,152.2000000000001,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,10,8.86115503707141,187.16000000000008,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,11,5.134750470593639,111.84000000000006,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,12,8.67542193221552,189.05999999999995,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,13,7.536591887253001,174.76000000000005,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,14,5.484251422228394,126.4800000000001,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,15,5.318745692625776,123.48000000000002,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,16,8.604747874251238,194.50000000000014,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,17,6.667544206046244,151.95999999999995,5
+baseline__sprockets__north,Seasonal Naive,Industrial,Sprockets,North,18,7.939589485580951,174.21999999999994,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,1,6.791031601247573,115.4,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,2,8.672114874067919,150.26,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,3,9.11624625154348,155.03999999999996,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,4,5.993002764340012,110.99999999999996,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,5,4.609483499768534,83.64000000000001,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,6,3.8839763446916407,68.96000000000008,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,7,5.657685660933205,97.55999999999999,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,8,8.960446014775385,156.21999999999997,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,9,5.620825524962758,93.57999999999997,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,10,2.186028074429884,37.5,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,11,3.678755864383542,62.25999999999995,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,12,6.859824998551313,118.38000000000002,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,13,5.84745473763169,102.8999999999999,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,14,5.369790808762974,97.80000000000004,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,15,7.509863498254049,132.48000000000002,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,16,3.205686419645576,58.899999999999956,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,17,4.662815182765517,86.36000000000013,5
+baseline__sprockets__south,Seasonal Naive,Industrial,Sprockets,South,18,6.330386740331491,114.58000000000001,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,1,5.012347765664753,106.75999999999985,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,2,4.433307269832596,94.11999999999998,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,3,7.016278689627985,145.94,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,4,3.0880804772488,63.35999999999999,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,5,2.4956575558528162,50.0,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,6,2.447760581304647,47.69999999999991,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,7,6.822874303947944,130.85999999999999,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,8,3.9791239290454943,79.14000000000001,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,9,4.487261491227205,91.19999999999996,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,10,4.599775575088836,98.38000000000002,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,11,2.262096184768308,49.51999999999998,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,12,4.082973362131022,90.73999999999982,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,13,6.1618276144534425,135.39999999999995,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,14,4.955028175119206,109.74000000000005,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,15,6.072683121240487,131.03999999999996,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,16,2.8222993185575977,59.05999999999999,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,17,3.8098700890312696,77.54,5
+baseline__widgets__north,Seasonal Naive,Consumer Electronics,Widgets,North,18,3.4637594583831173,69.58000000000007,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,1,7.6588058788399636,105.16000000000001,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,2,5.780930179667956,81.34,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,3,8.231649948615507,113.73999999999992,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,4,6.608654047426811,88.4,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,5,6.231510039655063,79.2,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,6,3.235289518537632,41.38000000000002,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,7,5.4657453361632875,68.5,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,8,3.545211751239981,46.459999999999944,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,9,4.444023102502772,60.94000000000001,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,10,6.169481013728752,87.54,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,11,6.647851114961156,95.16,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,12,7.961724018444969,119.47999999999998,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,13,6.177851422259044,89.47999999999999,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,14,3.920743763409197,55.92000000000003,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,15,3.5920007925612425,50.75999999999995,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,16,6.392472041872835,89.39999999999995,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,17,5.971797358800266,80.03999999999996,5
+baseline__widgets__south,Seasonal Naive,Consumer Electronics,Widgets,South,18,7.046537412723618,94.05999999999995,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,1,2.0349903513388523,25.520000000000003,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,2,2.9754665888342977,36.7,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,3,3.534260526399538,44.41999999999996,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,4,2.9605153920233778,35.65999999999999,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,5,5.141454370665385,59.9,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,6,5.263535703389979,58.65999999999997,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,7,5.829329030900353,66.47999999999999,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,8,3.607596095738645,39.40000000000005,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,9,5.105574399318074,57.50000000000002,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,10,4.85346081895656,56.040000000000006,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,11,4.021443243875155,48.16000000000008,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,12,3.0026862670775762,36.440000000000055,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,13,3.3576909581852306,44.02,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,14,6.62410091500831,85.28,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,15,2.948449686132774,37.199999999999974,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,16,4.486117876278612,55.25999999999995,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,17,6.41177155983155,77.04,5
+ets__gadgets__north,Holt-Winters ETS,Consumer Electronics,Gadgets,North,18,13.351833637768726,152.04000000000002,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,1,4.774535809018567,55.43999999999998,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,2,2.3440460197719664,27.21999999999998,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,3,2.7436621568369843,33.41999999999994,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,4,2.2518564463052013,26.140000000000033,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,5,5.27987923680469,60.15999999999999,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,6,5.017813148052961,56.620000000000005,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,7,4.987391930835732,55.379999999999974,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,8,6.921529175050295,75.67999999999992,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,9,4.212627376825296,48.11999999999998,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,10,3.349073102483388,38.300000000000026,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,11,7.735479884662914,90.14000000000001,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,12,3.635144198524487,43.360000000000085,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,13,6.201893157774066,75.74000000000001,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,14,4.950937401750697,59.83999999999999,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,15,7.195244715018453,90.05999999999997,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,16,4.735394396587223,57.5,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,17,8.418016795317666,99.23999999999997,5
+ets__gadgets__south,Holt-Winters ETS,Consumer Electronics,Gadgets,South,18,6.865509392940858,80.84,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,1,2.7174761830391976,59.15999999999995,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,2,2.426144259649441,54.120000000000076,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,3,4.329035253777192,96.96000000000004,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,4,4.0280274743004645,87.37999999999997,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,5,4.244397836405787,92.28000000000006,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,6,4.21685055728684,90.11999999999998,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,7,5.645531011124518,120.67999999999992,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,8,3.305986363976928,70.6000000000001,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,9,6.455125655739255,136.33999999999997,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,10,2.9401460130483774,62.1,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,11,5.008034525503878,109.07999999999997,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,12,7.8044840909299475,170.07999999999998,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,13,6.6818468013903605,154.93999999999997,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,14,6.70181767725822,154.56,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,15,3.580289455547897,83.11999999999998,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,16,4.162132030897454,94.07999999999988,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,17,6.707033478127329,152.85999999999996,5
+ets__sprockets__north,Holt-Winters ETS,Industrial,Sprockets,North,18,4.214517481497688,92.48000000000006,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,1,6.4061672453363165,108.86000000000004,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,2,5.300459403929176,91.84000000000006,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,3,4.508731698712301,76.6800000000001,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,4,5.070836212854185,93.92000000000007,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,5,4.168595551440604,75.64000000000006,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,6,5.266122219093216,93.50000000000004,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,7,2.451895753836157,42.27999999999993,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,8,3.8728031936860448,67.51999999999998,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,9,4.026716640238338,67.04000000000005,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,10,10.299398405073921,176.68000000000006,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,11,7.580860542891242,128.29999999999995,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,12,4.587124065596569,79.16,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,13,2.495823246615976,43.91999999999998,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,14,7.44303519464119,135.56,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,15,6.835290916511724,120.58000000000001,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,16,6.621456872904598,121.6599999999999,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,17,7.4380433021975,137.7599999999999,5
+ets__sprockets__south,Holt-Winters ETS,Industrial,Sprockets,South,18,6.792265193370163,122.93999999999997,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,1,2.201000967163393,46.879999999999974,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,2,3.017399741877137,64.05999999999999,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,3,2.358631167008009,49.05999999999999,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,4,4.1106172261862985,84.34,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,5,3.297262762792742,66.06000000000003,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,6,5.985467383718544,116.64000000000001,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,7,2.825919205822851,54.19999999999995,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,8,3.559792445999762,70.80000000000004,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,9,4.908434280316078,99.76000000000003,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,10,4.951374602580887,105.9,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,11,4.312235053354772,94.4,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,12,5.943124550036,132.08000000000007,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,13,2.93437699098935,64.47999999999998,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,14,4.126029475509325,91.38000000000011,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,15,5.979998702418139,129.04000000000005,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,16,7.999541244946526,167.39999999999995,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,17,9.403313614119218,191.37999999999997,5
+ets__widgets__north,Holt-Winters ETS,Consumer Electronics,Widgets,North,18,8.764436479490247,176.0600000000001,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,1,5.267067717361223,72.32000000000001,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,2,3.684330225153514,51.84000000000001,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,3,3.539016023275004,48.90000000000005,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,4,4.219371430280199,56.440000000000055,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,5,6.864102725498839,87.24000000000004,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,6,3.7090897718565765,47.43999999999998,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,7,4.792301677225798,60.06000000000004,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,8,4.433422357878669,58.09999999999995,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,9,7.3785076716644244,101.17999999999992,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,10,3.94525413694923,55.98000000000002,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,11,5.9939641200469485,85.80000000000004,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,12,6.015939440786842,90.28,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,13,3.3512841756420886,48.540000000000006,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,14,5.8825179139848265,83.9,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,15,5.655490609564514,79.91999999999999,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,16,10.584045991476707,148.02000000000004,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,17,5.113780496903676,68.53999999999996,5
+ets__widgets__south,Holt-Winters ETS,Consumer Electronics,Widgets,South,18,7.860118066584761,104.92000000000003,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,1,2.3061097555140946,28.92000000000005,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,2,3.7164955976066496,45.83999999999994,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,3,1.7090480888577695,21.479999999999997,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,4,4.142729053896987,49.9,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,5,1.9192474078143271,22.360000000000035,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,6,2.2324713314071385,24.879999999999995,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,7,2.00273578618779,22.840000000000032,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,8,3.323749702419106,36.300000000000026,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,9,2.3405728898438976,26.359999999999946,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,10,4.094782789440863,47.27999999999997,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,11,3.112944437949863,37.27999999999997,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,12,4.782544208045616,58.039999999999985,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,13,1.8275846287623405,23.960000000000036,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,14,3.7796523279116347,48.65999999999997,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,15,2.37461162893919,29.95999999999997,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,16,3.4599772690371795,42.61999999999998,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,17,2.5151056144614437,30.220000000000027,5
+ml__gadgets__north,GBM (LightGBM),Consumer Electronics,Gadgets,North,18,3.0244485035829696,34.43999999999998,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,1,1.1953563677701644,13.880000000000042,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,2,1.3692259997933205,15.899999999999954,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,3,2.1739130434782585,26.479999999999972,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,4,2.150204166020567,24.959999999999944,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,5,3.573748047252105,40.719999999999935,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,6,1.8628476222549144,21.020000000000003,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,7,2.7593659942363122,30.640000000000008,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,8,2.9504298518382996,32.25999999999997,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,9,4.214378261021819,48.14000000000003,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,10,2.8873732074151803,33.02,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,11,2.075037759165177,24.17999999999997,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,12,3.789403085177733,45.2,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,13,4.632995971307846,56.57999999999995,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,14,2.384458822166701,28.82000000000005,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,15,3.518527395618614,44.03999999999994,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,16,2.989475071236807,36.30000000000005,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,17,4.3803545678174505,51.639999999999915,5
+ml__gadgets__south,GBM (LightGBM),Consumer Electronics,Gadgets,South,18,5.290960356014541,62.3,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,1,1.836455338030885,39.979999999999976,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,2,1.2695566414130186,28.32000000000021,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,3,3.4744794085080555,77.82000000000002,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,4,4.111925505923568,89.19999999999996,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,5,2.816720020605653,61.239999999999874,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,6,1.3260712915391537,28.339999999999872,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,7,4.605121583817515,98.43999999999997,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,8,3.3406383456956603,71.33999999999996,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,9,3.144707687063236,66.42000000000003,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,10,3.593511793725792,75.89999999999995,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,11,2.461778614388687,53.61999999999998,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,12,3.4718207097822176,75.65999999999994,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,13,3.94424750519661,91.46000000000004,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,14,2.75513389759955,63.53999999999987,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,15,2.8583735354927633,66.35999999999999,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,16,2.1881276599509754,49.45999999999985,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,17,3.018735465754026,68.8,5
+ml__sprockets__north,GBM (LightGBM),Industrial,Sprockets,North,18,3.2830216194538546,72.03999999999982,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,1,1.1604778438180443,19.720000000000027,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,2,2.2958653646374363,39.77999999999993,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,3,3.8772270241665225,65.94000000000005,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,4,3.601200760193504,66.7,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,5,3.5282058064942805,64.02000000000002,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,6,4.6139115742044465,81.91999999999993,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,7,3.8413806701539115,66.24000000000001,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,8,3.1076492451704634,54.17999999999993,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,9,3.140166258228822,52.280000000000015,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,10,1.3162803712167126,22.579999999999973,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,11,3.5345836139965248,59.81999999999998,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,12,3.166251376253118,54.64000000000006,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,13,2.583336174662168,45.460000000000036,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,14,5.425794761983201,98.82000000000002,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,15,4.08938370141944,72.14000000000006,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,16,2.861714634040143,52.57999999999997,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,17,4.9705739430916225,92.05999999999995,5
+ml__sprockets__south,GBM (LightGBM),Industrial,Sprockets,South,18,4.623204419889502,83.68000000000002,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,1,2.362507864071285,50.319999999999936,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,2,2.9976166027639923,63.6400000000001,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,3,3.7557331179507902,78.12000000000003,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,4,2.9730572776543083,61.00000000000004,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,5,2.4247808812665927,48.57999999999993,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,6,3.551048893632739,69.1999999999999,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,7,3.267012867838748,62.66000000000004,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,8,1.5124089940066805,30.080000000000062,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,9,4.340638253904207,88.21999999999989,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,10,3.9732560314194885,84.98000000000002,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,11,2.5453150124250876,55.72000000000007,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,12,1.9051475881929452,42.34000000000001,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,13,4.293255665786839,94.34,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,14,3.055013726340118,67.65999999999985,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,15,4.504462754766295,97.19999999999996,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,16,4.083875715610101,85.46000000000008,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,17,4.057506731392859,82.58000000000001,5
+ml__widgets__north,GBM (LightGBM),Consumer Electronics,Widgets,North,18,2.149542015133414,43.18000000000002,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,1,1.8513393442384167,25.420000000000005,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,2,2.2387423243120272,31.499999999999954,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,3,3.921142906769729,54.180000000000064,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,4,2.529828653449356,33.83999999999996,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,5,4.297538868257066,54.620000000000005,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,6,2.2173226376444473,28.360000000000014,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,7,1.4937044188755748,18.720000000000027,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,8,2.98512018313621,39.120000000000026,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,9,3.5470509305174702,48.639999999999965,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,10,2.909254926281962,41.280000000000015,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,11,3.4622478064047413,49.56000000000004,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,12,6.253165231761599,93.83999999999999,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,13,3.203534935100804,46.40000000000005,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,14,3.163518573051198,45.120000000000026,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,15,3.6783333569214633,51.979999999999976,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,16,1.8591082000972456,26.0,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,17,4.203536521674249,56.33999999999996,5
+ml__widgets__south,GBM (LightGBM),Consumer Electronics,Widgets,South,18,3.9705133199484566,52.99999999999998,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,1,2.591582539910368,32.49999999999996,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,2,3.3419273240258813,41.22000000000003,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,3,2.665414849941122,33.5,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,4,3.6711719191047036,44.219999999999985,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,5,3.2788573782874404,38.2,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,6,4.303429463596716,47.959999999999965,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,7,4.550875100838272,51.9,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,8,3.4464445950152918,37.64000000000001,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,9,4.4005611692209285,49.559999999999945,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,10,2.5341231899120067,29.25999999999999,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,11,3.612284774294831,43.26000000000003,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,12,4.871537105094019,59.120000000000005,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,13,1.9938673704443874,26.140000000000008,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,14,2.3706327383449035,30.51999999999996,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,15,3.298776234861457,41.620000000000026,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,16,4.510472479298587,55.55999999999999,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,17,5.170031792532915,62.11999999999998,5
+sarima__gadgets__north,SARIMA,Consumer Electronics,Gadgets,North,18,4.512083743150201,51.379999999999974,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,1,3.494781080987979,40.58000000000002,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,2,3.2689194309531184,37.959999999999994,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,3,2.776500722448446,33.82000000000003,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,4,2.0709498457986624,24.04000000000003,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,5,2.136174544943924,24.340000000000053,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,6,1.6217940764636003,18.299999999999976,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,7,2.8962536023054746,32.15999999999999,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,8,3.217486738613501,35.18000000000002,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,9,1.796407185628745,20.520000000000028,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,10,1.8030779993004513,20.61999999999996,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,11,3.427502402855967,39.94000000000001,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,12,1.3732394366197236,16.380000000000063,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,13,3.7715764305132473,46.05999999999999,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,14,2.546621878774845,30.78000000000004,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,15,6.362750267644568,79.63999999999999,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,16,4.760100802134634,57.8,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,17,2.9366358469759968,34.620000000000026,5
+sarima__gadgets__south,SARIMA,Consumer Electronics,Gadgets,South,18,3.731698202941881,43.940000000000055,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,1,3.5397010592461227,77.05999999999995,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,2,2.8708477159635954,64.03999999999992,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,3,4.619244919098472,103.45999999999995,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,4,1.5986723827962905,34.67999999999993,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,5,2.4634801486551057,53.55999999999985,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,6,2.0990669773622646,44.8599999999999,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,7,2.1070162142944002,45.039999999999964,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,8,2.643852551135088,56.460000000000036,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,9,3.4401454462814605,72.66,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,10,4.514852235173809,95.36000000000008,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,11,4.009916900050503,87.34,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,12,5.403669135394588,117.76000000000008,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,13,4.281487998205988,99.28000000000011,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,14,3.631018454280561,83.74000000000001,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,15,4.934527911784971,114.5599999999999,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,16,4.609844362452333,104.20000000000005,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,17,5.012504936159012,114.24000000000005,5
+sarima__sprockets__north,SARIMA,Industrial,Sprockets,North,18,5.96904735863502,130.97999999999996,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,1,2.7987995056788084,47.55999999999999,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,2,1.9899808389316012,34.48000000000006,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,3,3.4562239078026704,58.780000000000015,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,4,0.9621199032481036,17.82000000000007,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,5,3.1545532702863595,57.24000000000005,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,6,4.4257955505491395,78.57999999999997,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,7,2.3150349690903416,39.92000000000003,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,8,4.017345019042812,70.04,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,9,5.595598481572247,93.16000000000004,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,10,3.480156694492373,59.69999999999995,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,11,3.3856844045804233,57.3,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,12,3.143072376426961,54.24000000000005,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,13,2.248059372407289,39.56000000000004,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,14,4.716411354526984,85.89999999999995,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,15,3.355856877239133,59.20000000000009,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,16,2.78878390734532,51.23999999999997,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,17,3.8907186437017383,72.0599999999999,5
+sarima__sprockets__south,SARIMA,Industrial,Sprockets,South,18,5.9138121546961315,107.04,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,1,3.3230983032385897,70.78000000000002,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,2,1.7512788386355256,37.17999999999993,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,3,3.196123114200824,66.47999999999998,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,4,2.706944281982294,55.53999999999992,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,5,3.6736079222153433,73.59999999999995,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,6,5.131573545712057,100.0,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,7,2.9666937788066488,56.9,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,8,3.6301838220506046,72.20000000000005,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,9,2.6825164090099456,54.51999999999994,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,10,6.167009538058722,131.89999999999995,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,11,1.7532159041075916,38.38000000000011,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,12,6.105111591072717,135.68000000000006,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,13,4.73832711386184,104.12000000000008,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,14,2.6657997399219795,59.040000000000056,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,15,3.6480587248477714,78.72000000000011,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,16,4.086742934694313,85.52000000000012,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,17,5.569859082958278,113.36000000000004,5
+sarima__widgets__north,SARIMA,Consumer Electronics,Widgets,North,18,5.176224611708483,103.98000000000002,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,1,2.6582960686350177,36.49999999999998,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,2,2.521605640209228,35.479999999999926,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,3,3.09030642523195,42.69999999999995,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,4,2.6240244011841716,35.09999999999995,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,5,1.7152388745515148,21.799999999999933,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,6,3.082047192381666,39.41999999999998,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,7,2.791120757065571,34.979999999999976,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,8,2.8874475391072183,37.8400000000001,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,9,3.560177352546528,48.82000000000003,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,10,3.6323400896456435,51.539999999999964,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,11,5.507740457162016,78.83999999999996,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,12,3.8889036969907,58.360000000000035,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,13,2.595967964650649,37.6,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,14,4.429767363594296,63.18000000000002,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,15,3.062683102877275,43.27999999999993,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,16,6.815776678202674,95.32000000000002,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,17,2.4621353428336907,32.99999999999996,5
+sarima__widgets__south,SARIMA,Consumer Electronics,Widgets,South,18,1.902849779748882,25.399999999999977,5

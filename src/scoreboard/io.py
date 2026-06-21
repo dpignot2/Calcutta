@@ -11,7 +11,7 @@ import yaml
 from . import config
 
 # Required columns for the two file kinds a submitter provides.
-META_REQUIRED = {"model_name", "model_type", "product_group", "region"}
+META_REQUIRED = {"model_name", "model_type", "industry", "product_group", "region"}
 FORECAST_REQUIRED = {"origin", "date", "forecast", "sample"}
 VALID_SAMPLE = {"in", "out"}
 
@@ -42,6 +42,7 @@ class Submission:
     submission_id: str
     model_name: str
     model_type: str
+    industry: str
     product_group: str
     region: str
     features_used: list[str]
@@ -51,13 +52,13 @@ class Submission:
 
 
 def load_ground_truth(path: Path = config.GROUND_TRUTH_PATH) -> pd.DataFrame:
-    """Load actuals. Columns: product_group, region, date, actual."""
+    """Load actuals. Columns: industry, product_group, region, date, actual."""
     df = pd.read_csv(path, parse_dates=["date"])
-    required = {"product_group", "region", "date", "actual"}
+    required = {*config.SERIES_KEYS, "date", "actual"}
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"Ground truth {path} missing columns: {sorted(missing)}")
-    df = df.sort_values(["product_group", "region", "date"]).reset_index(drop=True)
+    df = df.sort_values([*config.SERIES_KEYS, "date"]).reset_index(drop=True)
     return df
 
 
@@ -98,6 +99,7 @@ def load_submission(folder: Path) -> Submission:
     fc["horizon"] = _horizon_months(fc["origin"], fc["date"])
     fc["model_name"] = meta["model_name"]
     fc["model_type"] = meta["model_type"]
+    fc["industry"] = meta["industry"]
     fc["product_group"] = meta["product_group"]
     fc["region"] = meta["region"]
     fc["submission_id"] = folder.name
@@ -112,6 +114,7 @@ def load_submission(folder: Path) -> Submission:
         submission_id=folder.name,
         model_name=meta["model_name"],
         model_type=meta["model_type"],
+        industry=meta["industry"],
         product_group=meta["product_group"],
         region=meta["region"],
         features_used=list(features),

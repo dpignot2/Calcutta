@@ -1,9 +1,10 @@
 model_name: Holt-Winters ETS
 model_type: ETS
+industry: Industrial
 product_group: Sprockets
 region: South
 features_used:
 - trend
 - seasonality
 author: demo
-description: Dummy Holt-Winters ETS forecast for Sprockets/South.
+description: Dummy Holt-Winters ETS forecast for Industrial/Sprockets/South.

@@ -50,19 +50,19 @@ def build_eval_frame(
         return pd.DataFrame()
     pred = pd.concat([s.forecasts for s in submissions], ignore_index=True)
     merged = pred.merge(
-        actuals, on=["product_group", "region", "date"], how="left", validate="m:1"
+        actuals, on=[*config.SERIES_KEYS, "date"], how="left", validate="m:1"
     )
     merged["error"] = merged["forecast"] - merged["actual"]
     merged["abs_error"] = merged["error"].abs()
     return merged
 
 
-def _scales(actuals: pd.DataFrame) -> dict[tuple[str, str], tuple[float, float]]:
-    """Seasonal-naive MAE / RMSE scales per (product_group, region) for MASE/RMSSE."""
-    out: dict[tuple[str, str], tuple[float, float]] = {}
-    for (pg, region), grp in actuals.groupby(["product_group", "region"]):
+def _scales(actuals: pd.DataFrame) -> dict[tuple, tuple[float, float]]:
+    """Seasonal-naive MAE / RMSE scales per series (industry, product_group, region)."""
+    out: dict[tuple, tuple[float, float]] = {}
+    for key, grp in actuals.groupby(config.SERIES_KEYS):
         s = grp.sort_values("date")["actual"]
-        out[(pg, region)] = (
+        out[key] = (
             metrics.seasonal_naive_scale(s, config.SEASON_LENGTH),
             metrics.seasonal_naive_scale_sq(s, config.SEASON_LENGTH),
         )
@@ -85,7 +85,7 @@ def window_demand(eval_df: pd.DataFrame) -> pd.DataFrame:
     n_expected = config.WINDOW_END_MONTH - config.WINDOW_START_MONTH + 1
     agg = (
         win.groupby(
-            ["submission_id", "product_group", "region", "origin"], as_index=False
+            ["submission_id", *config.SERIES_KEYS, "origin"], as_index=False
         )
         .agg(
             forecast_sum=("forecast", "sum"),
@@ -116,6 +116,36 @@ def _oos_per_origin(eval_df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def per_horizon_metrics(eval_df: pd.DataFrame) -> pd.DataFrame:
+    """Out-of-sample accuracy by forecast horizon (lead time), pooled over origins.
+
+    Returns one row per (model, series, horizon) with WAPE% and MAE, so you can
+    plot accuracy-vs-lead-time curves and see where models degrade. Columns:
+    submission_id, model_name, industry, product_group, region, horizon,
+    wape, mae, n.
+    """
+    if eval_df.empty:
+        return pd.DataFrame()
+    oos = eval_df[
+        (eval_df["sample"] == "out")
+        & (eval_df["horizon"] >= 1)
+        & (eval_df["horizon"] <= config.MAX_OOS_HORIZON)
+    ].dropna(subset=["actual"])
+
+    keys = ["submission_id", "model_name", *config.SERIES_KEYS, "horizon"]
+    rows = []
+    for key, g in oos.groupby(keys):
+        rows.append(
+            dict(
+                zip(keys, key),
+                wape=metrics.wape(g["actual"], g["forecast"]),
+                mae=metrics.mae(g["actual"], g["forecast"]),
+                n=len(g),
+            )
+        )
+    return pd.DataFrame(rows).sort_values(keys).reset_index(drop=True)
+
+
 def compute_model_metrics(
     submissions: list[Submission], actuals: pd.DataFrame
 ) -> pd.DataFrame:
@@ -131,7 +161,7 @@ def compute_model_metrics(
     rows = []
     for sub in submissions:
         sid = sub.submission_id
-        key = (sub.product_group, sub.region)
+        key = (sub.industry, sub.product_group, sub.region)
         scale, scale_sq = scales.get(key, (np.nan, np.nan))
 
         e = eval_df[eval_df["submission_id"] == sid]
@@ -154,6 +184,7 @@ def compute_model_metrics(
                 "submission_id": sid,
                 "model_name": sub.model_name,
                 "model_type": sub.model_type,
+                "industry": sub.industry,
                 "product_group": sub.product_group,
                 "region": sub.region,
                 "features_used": ", ".join(sub.features_used),
@@ -187,33 +218,41 @@ def compute_model_metrics(
 def rank_leaderboard(
     model_metrics: pd.DataFrame, weights: config.ScoreWeights = config.DEFAULT_WEIGHTS
 ) -> pd.DataFrame:
-    """Rank models within each (product_group, region).
+    """Rank models within each series (industry, product_group, region).
 
-    Combines three pillars by rank (1 = best, lower metric is better for all):
-      window_wape (special metric), oos_wape, oos_wape_std (stability).
-    A weighted average of those ranks yields composite_score; models are then
-    ordered by it and given an integer ``rank`` (1 = best) per group.
+    Combines four pillars by rank (1 = best; lower metric is better for all):
+      window_wape (special metric), oos_wape, oos_wape_std (stability),
+      oos_wql (prediction-interval quality). A weighted average of those ranks
+      gives composite_score; models are ordered by it and assigned an integer
+      ``rank`` (1 = best) per series.
+
+    The quantile pillar is inert when nobody in the group submitted intervals:
+    every model ties (na_option="bottom"), adding a constant that leaves the
+    ordering unchanged. When only some submitted, the rest take last place on
+    that pillar -- a mild, deliberate incentive to submit intervals.
     """
     if model_metrics.empty:
         return model_metrics
 
     df = model_metrics.copy()
     out = []
-    for _, grp in df.groupby(["product_group", "region"]):
+    for _, grp in df.groupby(config.SERIES_KEYS):
         g = grp.copy()
         g["rank_window"] = g["window_wape"].rank(method="min", na_option="bottom")
         g["rank_oos"] = g["oos_wape"].rank(method="min", na_option="bottom")
         g["rank_stability"] = g["oos_wape_std"].rank(method="min", na_option="bottom")
+        g["rank_quantile"] = g["oos_wql"].rank(method="min", na_option="bottom")
         g["composite_score"] = (
             weights.window * g["rank_window"]
             + weights.oos * g["rank_oos"]
             + weights.stability * g["rank_stability"]
+            + weights.quantile * g["rank_quantile"]
         )
         g = g.sort_values("composite_score", kind="stable").reset_index(drop=True)
         g["rank"] = np.arange(1, len(g) + 1)
         out.append(g)
 
-    cols_front = ["rank", "product_group", "region", "model_name", "model_type", "composite_score"]
+    cols_front = ["rank", *config.SERIES_KEYS, "model_name", "model_type", "composite_score"]
     res = pd.concat(out, ignore_index=True)
     other = [c for c in res.columns if c not in cols_front]
     return res[cols_front + other]

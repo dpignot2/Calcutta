@@ -22,7 +22,12 @@ SUB_DIR = ROOT / "submissions"
 
 RNG = np.random.default_rng(42)
 
-PRODUCT_GROUPS = ["Widgets", "Gadgets", "Sprockets"]
+# Each product group belongs to one industry: (industry, product_group).
+CATALOG = [
+    ("Consumer Electronics", "Widgets"),
+    ("Consumer Electronics", "Gadgets"),
+    ("Industrial", "Sprockets"),
+]
 REGIONS = ["North", "South"]
 START = "2018-01-01"
 END = "2026-12-01"  # must extend >= 18 months past the last origin
@@ -48,7 +53,7 @@ MODEL_SPECS = [
 def make_truth() -> pd.DataFrame:
     dates = pd.date_range(START, END, freq="MS")
     rows = []
-    for pg in PRODUCT_GROUPS:
+    for industry, pg in CATALOG:
         for region in REGIONS:
             base = RNG.uniform(800, 2000)
             trend = RNG.uniform(0.001, 0.004)          # monthly growth
@@ -58,16 +63,20 @@ def make_truth() -> pd.DataFrame:
                 seasonal = 1 + amp * np.sin(2 * np.pi * (d.month / 12) + phase)
                 level = base * (1 + trend) ** i * seasonal
                 noise = RNG.normal(1.0, 0.04)
-                rows.append((pg, region, d, max(0.0, level * noise)))
-    df = pd.DataFrame(rows, columns=["product_group", "region", "date", "actual"])
+                rows.append((industry, pg, region, d, max(0.0, level * noise)))
+    df = pd.DataFrame(rows, columns=["industry", "product_group", "region", "date", "actual"])
     df["actual"] = df["actual"].round(1)
     return df
 
 
-def make_forecast(truth: pd.DataFrame, pg: str, region: str, origin: pd.Timestamp,
-                  spec) -> pd.DataFrame:
+def make_forecast(truth: pd.DataFrame, industry: str, pg: str, region: str,
+                  origin: pd.Timestamp, spec) -> pd.DataFrame:
     name, mtype, feats, bias_pm, noise_frac, lag_skill = spec
-    s = truth[(truth["product_group"] == pg) & (truth["region"] == region)].set_index("date")["actual"]
+    s = truth[
+        (truth["industry"] == industry)
+        & (truth["product_group"] == pg)
+        & (truth["region"] == region)
+    ].set_index("date")["actual"]
     rows = []
 
     cols = ["origin", "date", "forecast", "sample", *QUANTILE_Z]
@@ -119,12 +128,12 @@ def main() -> None:
 
     origins = [pd.Timestamp(o) for o in ORIGINS]
     n = 0
-    for pg in PRODUCT_GROUPS:
+    for industry, pg in CATALOG:
         for region in REGIONS:
             for spec in MODEL_SPECS:
                 name, mtype, feats = spec[0], spec[1], spec[2]
                 fc = pd.concat(
-                    [make_forecast(truth, pg, region, o, spec) for o in origins],
+                    [make_forecast(truth, industry, pg, region, o, spec) for o in origins],
                     ignore_index=True,
                 )
                 folder = SUB_DIR / slug(mtype, pg, region)
@@ -132,11 +141,12 @@ def main() -> None:
                 meta = {
                     "model_name": name,
                     "model_type": mtype,
+                    "industry": industry,
                     "product_group": pg,
                     "region": region,
                     "features_used": feats,
                     "author": "demo",
-                    "description": f"Dummy {name} forecast for {pg}/{region}.",
+                    "description": f"Dummy {name} forecast for {industry}/{pg}/{region}.",
                 }
                 (folder / "metadata.yaml").write_text(yaml.safe_dump(meta, sort_keys=False))
                 fc.to_csv(folder / "forecasts.csv", index=False)

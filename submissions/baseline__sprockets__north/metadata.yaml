@@ -1,8 +1,9 @@
 model_name: Seasonal Naive
 model_type: Baseline
+industry: Industrial
 product_group: Sprockets
 region: North
 features_used:
 - lag12
 author: demo
-description: Dummy Seasonal Naive forecast for Sprockets/North.
+description: Dummy Seasonal Naive forecast for Industrial/Sprockets/North.

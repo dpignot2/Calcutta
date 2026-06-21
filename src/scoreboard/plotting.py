@@ -13,14 +13,19 @@ from . import config
 from .io import quantile_columns
 
 
-def _truth_series(actuals: pd.DataFrame, pg: str, region: str) -> pd.DataFrame:
-    s = actuals[(actuals["product_group"] == pg) & (actuals["region"] == region)]
+def _truth_series(actuals: pd.DataFrame, industry: str, pg: str, region: str) -> pd.DataFrame:
+    s = actuals[
+        (actuals["industry"] == industry)
+        & (actuals["product_group"] == pg)
+        & (actuals["region"] == region)
+    ]
     return s.sort_values("date")
 
 
 def plot_origin_paths(
     eval_df: pd.DataFrame,
     actuals: pd.DataFrame,
+    industry: str,
     pg: str,
     region: str,
     origin,
@@ -33,13 +38,14 @@ def plot_origin_paths(
     Shades the 13-15 month cumulative-demand window.
     """
     origin = pd.Timestamp(origin)
-    truth = _truth_series(actuals, pg, region)
+    truth = _truth_series(actuals, industry, pg, region)
 
     fig, ax = plt.subplots(figsize=(12, 6))
     ax.plot(truth["date"], truth["actual"], color="black", lw=2.2, label="Ground truth", zorder=5)
 
     sub = eval_df[
-        (eval_df["product_group"] == pg)
+        (eval_df["industry"] == industry)
+        & (eval_df["product_group"] == pg)
         & (eval_df["region"] == region)
         & (eval_df["origin"] == origin)
         & (eval_df["submission_id"].isin(model_ids))
@@ -64,7 +70,7 @@ def plot_origin_paths(
     ax.annotate("origin", (origin, ax.get_ylim()[1]), color="grey", fontsize=8,
                 ha="center", va="top")
 
-    ax.set_title(f"{pg} / {region} — forecasts from origin {origin.date()}")
+    ax.set_title(f"{industry} · {pg} / {region} — forecasts from origin {origin.date()}")
     ax.set_xlabel("Date")
     ax.set_ylabel("Demand")
     ax.legend(loc="upper left", fontsize=8)
@@ -87,6 +93,7 @@ def has_quantiles(eval_df: pd.DataFrame, model_id: str) -> bool:
 def plot_fan_chart(
     eval_df: pd.DataFrame,
     actuals: pd.DataFrame,
+    industry: str,
     pg: str,
     region: str,
     origin,
@@ -100,9 +107,10 @@ def plot_fan_chart(
     to the pinball/WQL scores.
     """
     origin = pd.Timestamp(origin)
-    truth = _truth_series(actuals, pg, region)
+    truth = _truth_series(actuals, industry, pg, region)
     m = eval_df[
-        (eval_df["product_group"] == pg)
+        (eval_df["industry"] == industry)
+        & (eval_df["product_group"] == pg)
         & (eval_df["region"] == region)
         & (eval_df["origin"] == origin)
         & (eval_df["submission_id"] == model_id)
@@ -143,7 +151,7 @@ def plot_fan_chart(
 
     # Focus the x-axis on the forecast region for readability.
     ax.set_xlim(origin - pd.DateOffset(months=6), win_end + pd.DateOffset(months=3))
-    ax.set_title(f"{pg} / {region} — {name}: prediction intervals from origin {origin.date()}")
+    ax.set_title(f"{industry} · {pg} / {region} — {name}: prediction intervals from origin {origin.date()}")
     ax.set_xlabel("Date")
     ax.set_ylabel("Demand")
     ax.legend(loc="upper left", fontsize=8)
@@ -158,6 +166,7 @@ def plot_fan_chart(
 
 def plot_window_across_origins(
     window_df: pd.DataFrame,
+    industry: str,
     pg: str,
     region: str,
     model_ids: list[str],
@@ -170,7 +179,8 @@ def plot_window_across_origins(
     model tracks the window total consistently rather than just at one origin.
     """
     sub = window_df[
-        (window_df["product_group"] == pg)
+        (window_df["industry"] == industry)
+        & (window_df["product_group"] == pg)
         & (window_df["region"] == region)
     ]
     fig, ax = plt.subplots(figsize=(12, 6))
@@ -188,9 +198,53 @@ def plot_window_across_origins(
         ax.plot(m["origin"], m["forecast_sum"], lw=1.8, marker="o", ms=4,
                 label=model_names.get(sid, sid))
 
-    ax.set_title(f"{pg} / {region} — 13-15 month cumulative demand across origins")
+    ax.set_title(f"{industry} · {pg} / {region} — 13-15 month cumulative demand across origins")
     ax.set_xlabel("Forecast origin")
     ax.set_ylabel("Sum of demand, months 13-15")
+    ax.legend(loc="best", fontsize=8)
+    ax.grid(alpha=0.25)
+    fig.tight_layout()
+    if out_path:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out_path, dpi=110)
+        plt.close(fig)
+    return fig
+
+
+def plot_horizon_curves(
+    per_horizon: pd.DataFrame,
+    industry: str,
+    pg: str,
+    region: str,
+    model_ids: list[str],
+    model_names: dict[str, str],
+    out_path: Path | None = None,
+):
+    """Accuracy vs lead time: WAPE% by forecast horizon, one line per top model.
+
+    Pooled over origins. Shows where each model degrades as the horizon grows
+    and highlights the 13-15 month window that the scoreboard weights highest.
+    """
+    sub = per_horizon[
+        (per_horizon["industry"] == industry)
+        & (per_horizon["product_group"] == pg)
+        & (per_horizon["region"] == region)
+    ]
+    fig, ax = plt.subplots(figsize=(12, 6))
+    for sid in model_ids:
+        m = sub[sub["submission_id"] == sid].sort_values("horizon")
+        if m.empty:
+            continue
+        ax.plot(m["horizon"], m["wape"], lw=1.8, marker="o", ms=4,
+                label=model_names.get(sid, sid))
+
+    ax.axvspan(config.WINDOW_START_MONTH, config.WINDOW_END_MONTH,
+               color="orange", alpha=0.15, label="13-15 mo window")
+    ax.set_title(f"{industry} · {pg} / {region} — accuracy vs lead time")
+    ax.set_xlabel("Forecast horizon (months ahead)")
+    ax.set_ylabel("WAPE% (pooled over origins)")
+    ax.set_xticks(range(0, config.MAX_OOS_HORIZON + 1, 2))
+    ax.set_ylim(bottom=0)
     ax.legend(loc="best", fontsize=8)
     ax.grid(alpha=0.25)
     fig.tight_layout()

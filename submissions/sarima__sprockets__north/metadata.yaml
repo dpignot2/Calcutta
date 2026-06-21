@@ -1,9 +1,10 @@
 model_name: SARIMA
 model_type: SARIMA
+industry: Industrial
 product_group: Sprockets
 region: North
 features_used:
 - ar
 - seasonal_diff
 author: demo
-description: Dummy SARIMA forecast for Sprockets/North.
+description: Dummy SARIMA forecast for Industrial/Sprockets/North.

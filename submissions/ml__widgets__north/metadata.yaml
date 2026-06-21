@@ -1,5 +1,6 @@
 model_name: GBM (LightGBM)
 model_type: ML
+industry: Consumer Electronics
 product_group: Widgets
 region: North
 features_used:
@@ -8,4 +9,4 @@ features_used:
 - calendar
 - promo
 author: demo
-description: Dummy GBM (LightGBM) forecast for Widgets/North.
+description: Dummy GBM (LightGBM) forecast for Consumer Electronics/Widgets/North.

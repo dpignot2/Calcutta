@@ -1,5 +1,6 @@
 model_name: GBM (LightGBM)
 model_type: ML
+industry: Industrial
 product_group: Sprockets
 region: South
 features_used:
@@ -8,4 +9,4 @@ features_used:
 - calendar
 - promo
 author: demo
-description: Dummy GBM (LightGBM) forecast for Sprockets/South.
+description: Dummy GBM (LightGBM) forecast for Industrial/Sprockets/South.

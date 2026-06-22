@@ -6,6 +6,6 @@ region: North
 features_used:
 - lag12
 - lag24
-author: jane.doe
+submitter: jane.doe
 description: Seasonal-naive point forecast with normal prediction intervals; reference
   example showing the expected submission format including confidence intervals.

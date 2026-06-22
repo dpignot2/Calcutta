@@ -14,7 +14,9 @@ submissions/
 1. Copy `submissions/_template/` to `submissions/<your_model_id>/`
    (e.g. `submissions/gbm__widgets__north/`). Use one folder per
    product-group × region a model covers.
-2. Fill in `metadata.yaml` (see the comments in the template).
+2. Fill in `metadata.yaml` (see the comments in the template). Set `submitter`
+   to your name/handle — it's shown next to your model on the board (winning is
+   tracked per product group / region; there's no cross-series ranking of people).
 3. Write your forecasts into `forecasts.csv`:
    - **`origin`** — the forecast origin (the month cutoff you forecast from).
    - **`date`** — the target month the row refers to.

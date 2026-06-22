@@ -13,6 +13,9 @@ GROUND_TRUTH_PATH = REPO_ROOT / "data" / "ground_truth" / "actuals.csv"
 SUBMISSIONS_DIR = REPO_ROOT / "submissions"
 OUTPUT_DIR = REPO_ROOT / "output"
 PLOTS_DIR = OUTPUT_DIR / "plots"
+REPORTS_DIR = OUTPUT_DIR / "reports"
+# Champion history is persisted here and committed so it survives CI runs.
+CHAMPIONS_PATH = REPO_ROOT / "data" / "champions.json"
 
 # --- Forecasting domain ----------------------------------------------------
 SEASON_LENGTH = 12          # monthly data -> seasonal period of 12
@@ -26,6 +29,22 @@ SERIES_KEYS = ["industry", "product_group", "region"]
 # Inclusive on both ends, i.e. horizons 13, 14, 15.
 WINDOW_START_MONTH = 13
 WINDOW_END_MONTH = 15
+
+# --- Competition mechanics -------------------------------------------------
+# Winners are tracked per series (industry -> product group -> region) only;
+# there is no cross-series aggregation. "submitter" is just attribution for who
+# owns a model (read from the metadata 'submitter'/'author' field).
+DEFAULT_SUBMITTER = "unattributed"
+INCLUDE_ENSEMBLE = True            # add a "wisdom of crowds" benchmark per series
+ENSEMBLE_METHOD = "median"         # "median" or "mean"
+ENSEMBLE_MODEL_TYPE = "Ensemble"
+
+# --- Statistical rigor -----------------------------------------------------
+RANDOM_SEED = 12345
+BOOTSTRAP_ITERS = 2000             # resamples for confidence intervals / tests
+BOOTSTRAP_ALPHA = 0.10             # -> 90% confidence intervals
+SIGNIFICANCE_ALPHA = 0.10          # adjacent-rank pairs below this are "ties"
+MIN_ORIGINS_FOR_STABILITY = 2      # warn below this many origins
 
 
 @dataclass(frozen=True)

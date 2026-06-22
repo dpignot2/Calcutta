@@ -50,6 +50,16 @@ class Submission:
     forecasts: pd.DataFrame
     quantile_levels: dict[str, float] = field(default_factory=dict)
 
+    @property
+    def submitter(self) -> str:
+        """Attribution for who owns this model: 'submitter', else 'author'."""
+        return str(self.metadata.get("submitter") or self.metadata.get("author")
+                   or config.DEFAULT_SUBMITTER)
+
+    @property
+    def is_ensemble(self) -> bool:
+        return bool(self.metadata.get("is_ensemble", False))
+
 
 def load_ground_truth(path: Path = config.GROUND_TRUTH_PATH) -> pd.DataFrame:
     """Load actuals. Columns: industry, product_group, region, date, actual."""

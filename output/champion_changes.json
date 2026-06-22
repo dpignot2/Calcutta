@@ -1,0 +1,80 @@
+[
+  {
+    "series": "Consumer Electronics \u00b7 Gadgets \u00b7 North",
+    "new": {
+      "submission_id": "ml__gadgets__north",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 1.8,
+      "window_wape": 1.8553827342155165,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  },
+  {
+    "series": "Consumer Electronics \u00b7 Gadgets \u00b7 South",
+    "new": {
+      "submission_id": "ml__gadgets__south",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 2.4,
+      "window_wape": 3.426808200871371,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  },
+  {
+    "series": "Consumer Electronics \u00b7 Widgets \u00b7 North",
+    "new": {
+      "submission_id": "ml__widgets__north",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 2.0,
+      "window_wape": 2.228926115452403,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  },
+  {
+    "series": "Consumer Electronics \u00b7 Widgets \u00b7 South",
+    "new": {
+      "submission_id": "ml__widgets__south",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 2.2,
+      "window_wape": 2.2076589393162025,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  },
+  {
+    "series": "Industrial \u00b7 Sprockets \u00b7 North",
+    "new": {
+      "submission_id": "ml__sprockets__north",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 2.2,
+      "window_wape": 1.7608462196220926,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  },
+  {
+    "series": "Industrial \u00b7 Sprockets \u00b7 South",
+    "new": {
+      "submission_id": "ml__sprockets__south",
+      "model_name": "GBM (LightGBM)",
+      "submitter": "lena",
+      "composite_score": 2.25,
+      "window_wape": 2.1436375609902103,
+      "since": "demo-run-1",
+      "previous_submission_id": null
+    },
+    "previous": null
+  }
+]

@@ -13,6 +13,12 @@ It is built around an explicit set of priorities:
 3. **Consistency across many forecast origins** — third.
 4. **Prediction-interval quality** (if a model submits confidence intervals).
 
+On top of scoring it runs a real **competition**: a seasonal-naive baseline gate
+and skill scores, per-series **champions** that persist across runs, an
+auto-built ensemble benchmark, **bootstrap confidence intervals** and
+significance tests so close gaps aren't over-read, a validation gate, and a
+**PR scorecard** comment that tells a submitter where their model landed.
+
 ---
 
 ## Contents
@@ -24,8 +30,10 @@ It is built around an explicit set of priorities:
 - [Ground truth format](#ground-truth-format)
 - [Running the tool](#running-the-tool)
 - [Scoring methodology](#scoring-methodology) — *what every metric is and why*
+- [Competition mechanics](#competition-mechanics) — *skill, baseline gate, champions, ensemble*
+- [Statistical rigor](#statistical-rigor) — *bootstrap CIs, significance, validation*
 - [Plots & dashboard](#plots--dashboard)
-- [Continuous scoring (CI)](#continuous-scoring-ci)
+- [Continuous scoring & automation (CI)](#continuous-scoring--automation-ci)
 - [Configuration](#configuration)
 - [Outputs](#outputs)
 
@@ -86,15 +94,23 @@ src/scoreboard/      core library
   config.py            paths, season length, the 13-15 window, ranking weights, series keys
   io.py                load & validate ground truth and submissions
   metrics.py           WAPE, MAPE, sMAPE, MASE, RMSSE, bias, pinball, coverage, scaling
+  baseline.py          seasonal-naive reference + skill scores (the baseline gate)
+  ensemble.py          auto-built "wisdom of crowds" benchmark per series
+  significance.py      bootstrap CIs, paired bootstrap, Diebold-Mariano
+  validation.py        schema / sanity / leakage checks (the CI gate)
+  competition.py       skill, win-rate, CIs, significance ladder enrichment
+  champions.py         per-series champion tracking (persisted)
+  reports.py           per-model report cards + the PR scorecard comment
   scoring.py           eval frame, window demand, per-horizon, per-model metrics, ranking
   plotting.py          overlay / fan-chart / window / horizon-curve plots
-  cli.py               pipeline: load -> score -> rank -> write tables & plots
-scripts/             generate_dummy_data.py, run_scoring.py
+  cli.py               pipeline: validate -> score -> rank -> compete -> write outputs
+scripts/             generate_dummy_data.py, run_scoring.py, validate.py,
+                     pr_scorecard.py, notify.py
 dashboard/app.py     Streamlit UI
 submissions/         model submissions (one folder each) + _template/
 examples/            a complete reference submission (with confidence intervals)
-data/ground_truth/   actuals.csv
-output/              generated leaderboard, metrics, and plots (CI-maintained)
+data/ground_truth/   actuals.csv   ·   data/champions.json  champion history
+output/              generated board, champions, reports, metrics, plots (CI-maintained)
 tests/               unit + integration tests
 ```
 
@@ -126,7 +142,8 @@ pick a unique `<model_id>`.
 | `product_group` | ✅ | Must match the ground truth (e.g. `Widgets`). |
 | `region` | ✅ | Must match the ground truth (e.g. `North`). |
 | `features_used` | – | List of features the model used (free-form). |
-| `author`, `description` | – | Optional context. |
+| `submitter` | – | Who owns the model (attribution shown on the board; falls back to `author`). |
+| `description` | – | Optional one-liner about the approach. |
 
 `industry`, `product_group`, and `region` must match values present in
 `data/ground_truth/actuals.csv` — that is how forecasts are joined to truth and
@@ -297,6 +314,66 @@ them in one place.
 
 ---
 
+## Competition mechanics
+
+These make the scoreboard a living competition rather than a static table.
+
+### Skill score & the baseline gate
+Every model is compared to a **seasonal-naive reference** (the value from the
+same month a year earlier, using only data available at the origin). The
+**skill%** = `1 − model_WAPE / baseline_WAPE` is the intuitive headline ("23%
+better than naive"), reported for both the window and out-of-sample. A model
+with skill ≤ 0 is **flagged ⚠️ below baseline** and cannot become a champion —
+a built-in quality gate that stops no-better-than-naive models from winning.
+
+### Champions (per product group / region)
+The current best qualifying model in each series is the **champion**, persisted
+in [`data/champions.json`](data/champions.json) and committed by CI so titles
+survive across runs. Each run announces new champions ("X unseats Y") in
+`output/champions.md` and can post them to Slack. **Winning is per series only —
+there is no cross-series/leaderboard-of-people aggregation.** `submitter` (from
+the metadata) is shown purely as attribution for who owns each model.
+
+### Ensemble benchmark ("wisdom of crowds")
+For every series we auto-build an **ensemble** (median of all submissions) and
+score it alongside the real models as a benchmark. It is usually hard to beat,
+so it gives everyone a meaningful target; it is marked 🤝 and excluded from
+champion selection.
+
+### Win rate
+Beyond pooled metrics, **win%** is the average share of rival models a model
+beats across origins (a Borda-style measure). It rewards models that win
+*consistently* rather than ones rescued by a single lucky origin.
+
+---
+
+## Statistical rigor
+
+With only a handful of origins, a 0.1% gap on the board may be noise. These
+tools say when a difference is real.
+
+### Bootstrap confidence intervals
+Headline metrics are shown as `point [lo–hi]` (e.g. `2.92 [2.4–3.5]`), a
+90% CI obtained by **resampling origins**. Implemented in
+[`significance.py`](src/scoreboard/significance.py) (`bootstrap_wape_ci`).
+
+### Significance ladder (is rank *i* really better than *i+1*?)
+For each adjacent pair on the board we run a **paired bootstrap** of the
+window-WAPE gap (`bootstrap_wape_diff`). The **vs next** column shows `✓` when
+rank *i* is significantly ahead of the next model and `≈` when it is a
+statistical tie. A classic **Diebold-Mariano** test (`diebold_mariano`, Student-t
+p-value with the HLN small-sample correction) is available too.
+
+### Validation gate (schema, sanity, leakage)
+[`validation.py`](src/scoreboard/validation.py) runs as a **required CI check**
+and blocks scoring on ERRORs: unknown series, NaN/duplicate rows, mislabeled
+in/out samples, a horizon that never reaches the 13-15 month window, or
+**non-monotonic quantiles** (q10 > q50). It warns on leakage smells — a
+suspiciously perfect in-sample fit, or out-of-sample *better* than in-sample.
+Report: `output/validation_report.md`.
+
+---
+
 ## Plots & dashboard
 
 Generated into `output/plots/` and available interactively in the dashboard:
@@ -315,14 +392,27 @@ fan-chart toggle.
 
 ---
 
-## Continuous scoring (CI)
+## Continuous scoring & automation (CI)
 
-`.github/workflows/score.yml` runs on any push that touches `submissions/`,
-`data/ground_truth/`, or the scoring code. It installs dependencies, runs the
-scorer and the tests, uploads `output/` as a build artifact, prints the
-leaderboard to the run summary, and (on direct pushes) commits the regenerated
-`leaderboard.md`, `leaderboard.csv`, and `plots/` back so the scoreboard is
-always current in the repo.
+Two workflows under `.github/workflows/`:
+
+**`score.yml`** runs on any push touching `submissions/`, `data/ground_truth/`,
+or the scoring code. It:
+1. **Validates** every submission (required gate — a malformed/leaking
+   submission fails the build before scoring).
+2. Runs the tests.
+3. Scores everything (`--run-id ${{ github.sha }}` stamps champion changes).
+4. **Notifies** on new champions via `SLACK_WEBHOOK_URL` (a no-op secret-free).
+5. Uploads `output/` as an artifact and prints the board to the run summary.
+6. On direct pushes, commits `leaderboard.md`, `champions.md`, `leaderboard.csv`,
+   `plots/`, and **`data/champions.json`** back, so the board and champion
+   history stay current in the repo.
+
+**`pr-scorecard.yml`** runs on pull requests that change `submissions/`. It
+validates (required check) and posts a **sticky scorecard comment** showing,
+for each changed model: where it would rank, skill vs the baseline, win rate,
+interval calibration, and whether it is significantly ahead of the next model.
+The killer feature — instant, in-PR feedback without opening the dashboard.
 
 ---
 
@@ -337,6 +427,9 @@ All knobs are in [`src/scoreboard/config.py`](src/scoreboard/config.py):
 | `WINDOW_START_MONTH` / `WINDOW_END_MONTH` | 13 / 15 | The special cumulative-demand window. |
 | `SERIES_KEYS` | industry, product_group, region | What identifies a series / leaderboard group. |
 | `ScoreWeights` | 0.40 / 0.25 / 0.20 / 0.15 | Ranking weights (window / oos / stability / quantile). |
+| `INCLUDE_ENSEMBLE` / `ENSEMBLE_METHOD` | True / median | The wisdom-of-crowds benchmark. |
+| `BOOTSTRAP_ITERS` / `BOOTSTRAP_ALPHA` | 2000 / 0.10 | Confidence-interval resamples and width. |
+| `SIGNIFICANCE_ALPHA` | 0.10 | Adjacent-rank pairs below this are "ties". |
 
 ---
 
@@ -346,13 +439,19 @@ Written to `output/` on every run:
 
 | File | Contents |
 |---|---|
-| `leaderboard.md` | Human-readable leaderboard, one table per series. |
-| `leaderboard.csv` | Same, machine-readable, with all pillar ranks. |
+| `leaderboard.md` | The competition board (per series) + current champions. |
+| `champions.md` | Per-series champions and what changed this run. |
+| `leaderboard.csv` | Machine-readable board with all pillar ranks, skill, CIs, significance. |
 | `model_metrics.csv` | Every metric for every submission (pre-ranking). |
 | `per_horizon.csv` | WAPE / MAE by model and horizon (lead-time curves). |
 | `window_demand.csv` | Per-origin 13-15 month forecast vs actual sums. |
+| `validation_report.md` | Errors/warnings from the validation gate. |
+| `reports/<id>.md` | Per-model report card. |
+| `champion_changes.json` | Machine-readable champion changes (drives notifications). |
 | `evaluation_long.csv` | Every prediction joined to truth (tidy; gitignored). |
 | `plots/*.png` | Overlay, window, horizon-curve, and fan-chart images. |
+
+Persisted at the repo root: **`data/champions.json`** (champion history).
 
 ### Suggestions for later
 - A held-out "final" set of origins to discourage overfitting the scoreboard.

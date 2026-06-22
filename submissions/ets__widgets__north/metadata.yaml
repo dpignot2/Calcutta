@@ -6,5 +6,5 @@ region: North
 features_used:
 - trend
 - seasonality
-author: demo
+submitter: ravi
 description: Dummy Holt-Winters ETS forecast for Consumer Electronics/Widgets/North.

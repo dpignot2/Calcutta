@@ -8,5 +8,5 @@ features_used:
 - lag12
 - calendar
 - promo
-author: demo
+submitter: lena
 description: Dummy GBM (LightGBM) forecast for Consumer Electronics/Widgets/North.

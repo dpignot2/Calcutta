@@ -1,8 +1,8 @@
 name: Score forecast models
 
-# Runs whenever someone commits a model submission. Regenerates the scoreboard
-# and plots, commits them back so the leaderboard is visible in the repo/PR,
-# and uploads them as build artifacts.
+# Runs whenever someone commits a model submission. Validates, regenerates the
+# scoreboard / champions / plots, commits them back (and the champion history),
+# notifies on new champions, and uploads everything as build artifacts.
 on:
   push:
     paths:
@@ -33,11 +33,21 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run scoring
-        run: python scripts/run_scoring.py --top-n 5
+      # Required gate: malformed or leaking submissions fail here, before scoring.
+      - name: Validate submissions
+        run: python scripts/validate.py
 
       - name: Run tests
         run: python -m pytest tests/ -q
+
+      - name: Run scoring
+        run: python scripts/run_scoring.py --top-n 5 --run-id "${{ github.sha }}"
+
+      - name: Notify on new champions
+        if: github.event_name == 'push'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python scripts/notify.py
 
       - name: Upload scoreboard artifacts
         uses: actions/upload-artifact@v4
@@ -46,18 +56,20 @@ jobs:
           path: output/
 
       - name: Job summary
-        run: cat output/leaderboard.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat output/leaderboard.md >> "$GITHUB_STEP_SUMMARY"
 
-      # Commit the regenerated scoreboard back on direct pushes (not PRs / not bot loops).
+      # Commit the regenerated scoreboard + champion history back on direct pushes.
       - name: Commit scoreboard
         if: github.event_name == 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f output/leaderboard.md output/leaderboard.csv output/plots
+          git add -f output/leaderboard.md output/champions.md output/leaderboard.csv \
+                     output/plots data/champions.json
           if git diff --cached --quiet; then
             echo "No scoreboard changes."
           else
-            git commit -m "chore: update scoreboard [skip ci]"
+            git commit -m "chore: update scoreboard & champions [skip ci]"
             git push
           fi

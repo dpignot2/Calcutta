@@ -5,5 +5,5 @@ product_group: Sprockets
 region: South
 features_used:
 - lag12
-author: demo
+submitter: sam
 description: Dummy Seasonal Naive forecast for Industrial/Sprockets/South.

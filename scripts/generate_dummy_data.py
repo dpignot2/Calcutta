@@ -38,15 +38,16 @@ TRAIN_WINDOW = 24  # months of in-sample fit emitted per origin
 # Quantile levels emitted as q10/q25/q50/q75/q90 columns, with normal z-scores.
 QUANTILE_Z = {"q10": -1.2816, "q25": -0.6745, "q50": 0.0, "q75": 0.6745, "q90": 1.2816}
 
-# (model_name, model_type, features, bias_per_month, noise_frac, lag_skill)
+# (model_name, model_type, features, bias_per_month, noise_frac, lag_skill, submitter)
 # bias_per_month: systematic drift in forecast as horizon grows (fraction)
 # noise_frac: random noise as fraction of level
 # lag_skill: 0 = seasonal-naive (last-year copy), 1 = tracks trend perfectly
+# submitter: who owns the model (attribution only; winners are tracked per series)
 MODEL_SPECS = [
-    ("Seasonal Naive", "Baseline", ["lag12"], 0.0, 0.03, 0.0),
-    ("Holt-Winters ETS", "ETS", ["trend", "seasonality"], 0.004, 0.05, 0.7),
-    ("SARIMA", "SARIMA", ["ar", "seasonal_diff"], 0.002, 0.04, 0.85),
-    ("GBM (LightGBM)", "ML", ["lag1", "lag12", "calendar", "promo"], 0.0015, 0.035, 0.95),
+    ("Seasonal Naive", "Baseline", ["lag12"], 0.0, 0.03, 0.0, "sam"),
+    ("Holt-Winters ETS", "ETS", ["trend", "seasonality"], 0.004, 0.05, 0.7, "ravi"),
+    ("SARIMA", "SARIMA", ["ar", "seasonal_diff"], 0.002, 0.04, 0.85, "priya"),
+    ("GBM (LightGBM)", "ML", ["lag1", "lag12", "calendar", "promo"], 0.0015, 0.035, 0.95, "lena"),
 ]
 
 
@@ -71,7 +72,7 @@ def make_truth() -> pd.DataFrame:
 
 def make_forecast(truth: pd.DataFrame, industry: str, pg: str, region: str,
                   origin: pd.Timestamp, spec) -> pd.DataFrame:
-    name, mtype, feats, bias_pm, noise_frac, lag_skill = spec
+    name, mtype, feats, bias_pm, noise_frac, lag_skill = spec[:6]
     s = truth[
         (truth["industry"] == industry)
         & (truth["product_group"] == pg)
@@ -131,7 +132,7 @@ def main() -> None:
     for industry, pg in CATALOG:
         for region in REGIONS:
             for spec in MODEL_SPECS:
-                name, mtype, feats = spec[0], spec[1], spec[2]
+                name, mtype, feats, submitter = spec[0], spec[1], spec[2], spec[6]
                 fc = pd.concat(
                     [make_forecast(truth, industry, pg, region, o, spec) for o in origins],
                     ignore_index=True,
@@ -145,7 +146,7 @@ def main() -> None:
                     "product_group": pg,
                     "region": region,
                     "features_used": feats,
-                    "author": "demo",
+                    "submitter": submitter,
                     "description": f"Dummy {name} forecast for {industry}/{pg}/{region}.",
                 }
                 (folder / "metadata.yaml").write_text(yaml.safe_dump(meta, sort_keys=False))

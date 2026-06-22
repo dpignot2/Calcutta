@@ -1,0 +1,56 @@
+{
+  "Consumer Electronics | Gadgets | North": {
+    "composite_score": 1.8,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__gadgets__north",
+    "submitter": "lena",
+    "window_wape": 1.8553827342155165
+  },
+  "Consumer Electronics | Gadgets | South": {
+    "composite_score": 2.4,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__gadgets__south",
+    "submitter": "lena",
+    "window_wape": 3.426808200871371
+  },
+  "Consumer Electronics | Widgets | North": {
+    "composite_score": 2.0,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__widgets__north",
+    "submitter": "lena",
+    "window_wape": 2.228926115452403
+  },
+  "Consumer Electronics | Widgets | South": {
+    "composite_score": 2.2,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__widgets__south",
+    "submitter": "lena",
+    "window_wape": 2.2076589393162025
+  },
+  "Industrial | Sprockets | North": {
+    "composite_score": 2.2,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__sprockets__north",
+    "submitter": "lena",
+    "window_wape": 1.7608462196220926
+  },
+  "Industrial | Sprockets | South": {
+    "composite_score": 2.25,
+    "model_name": "GBM (LightGBM)",
+    "previous_submission_id": null,
+    "since": "demo-run-1",
+    "submission_id": "ml__sprockets__south",
+    "submitter": "lena",
+    "window_wape": 2.1436375609902103
+  }
+}

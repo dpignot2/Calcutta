@@ -29,6 +29,36 @@ baseline__widgets__south,Consumer Electronics,Widgets,South,2023-12-01,3323.2,34
 baseline__widgets__south,Consumer Electronics,Widgets,South,2024-06-01,4648.9,4760.7,3,2.3483941437183646
 baseline__widgets__south,Consumer Electronics,Widgets,South,2024-12-01,3539.3,3479.4,3,1.7215611887106999
 baseline__widgets__south,Consumer Electronics,Widgets,South,2025-06-01,4706.7,5097.5,3,7.666503187837178
+ensemble__consumer_electronics__gadgets__north,Consumer Electronics,Gadgets,North,2023-06-01,4658.75,4648.5,3,0.22050123695815854
+ensemble__consumer_electronics__gadgets__north,Consumer Electronics,Gadgets,North,2023-12-01,2498.7,2520.4,3,0.8609744485002488
+ensemble__consumer_electronics__gadgets__north,Consumer Electronics,Gadgets,North,2024-06-01,4810.15,4712.5,3,2.0721485411140503
+ensemble__consumer_electronics__gadgets__north,Consumer Electronics,Gadgets,North,2024-12-01,2624.7,2518.1,3,4.233350542075371
+ensemble__consumer_electronics__gadgets__north,Consumer Electronics,Gadgets,North,2025-06-01,4990.05,4901.1,3,1.814898696211051
+ensemble__consumer_electronics__gadgets__south,Consumer Electronics,Gadgets,South,2023-06-01,4266.4,4143.9,3,2.956152416805425
+ensemble__consumer_electronics__gadgets__south,Consumer Electronics,Gadgets,South,2023-12-01,2829.15,2803.8,3,0.9041301091375957
+ensemble__consumer_electronics__gadgets__south,Consumer Electronics,Gadgets,South,2024-06-01,4237.950000000001,4133.9,3,2.5169936379690148
+ensemble__consumer_electronics__gadgets__south,Consumer Electronics,Gadgets,South,2024-12-01,2959.6,2922.4,3,1.2729263618943272
+ensemble__consumer_electronics__gadgets__south,Consumer Electronics,Gadgets,South,2025-06-01,4356.05,4403.8,3,1.0842908397293247
+ensemble__consumer_electronics__widgets__north,Consumer Electronics,Widgets,North,2023-06-01,7464.400000000001,7412.4,3,0.7015271706869693
+ensemble__consumer_electronics__widgets__north,Consumer Electronics,Widgets,North,2023-12-01,5041.049999999999,5026.0,3,0.29944289693591863
+ensemble__consumer_electronics__widgets__north,Consumer Electronics,Widgets,North,2024-06-01,7629.299999999999,7347.7,3,3.832491800155143
+ensemble__consumer_electronics__widgets__north,Consumer Electronics,Widgets,North,2024-12-01,5221.9,5093.3,3,2.524885634068275
+ensemble__consumer_electronics__widgets__north,Consumer Electronics,Widgets,North,2025-06-01,7929.35,7970.5,3,0.5162787779938478
+ensemble__consumer_electronics__widgets__south,Consumer Electronics,Widgets,South,2023-06-01,4775.25,4650.799999999999,3,2.6758837189300926
+ensemble__consumer_electronics__widgets__south,Consumer Electronics,Widgets,South,2023-12-01,3532.5,3450.6000000000004,3,2.3735002608241937
+ensemble__consumer_electronics__widgets__south,Consumer Electronics,Widgets,South,2024-06-01,4812.85,4760.7,3,1.0954271430672073
+ensemble__consumer_electronics__widgets__south,Consumer Electronics,Widgets,South,2024-12-01,3590.0,3479.4,3,3.178708972811402
+ensemble__consumer_electronics__widgets__south,Consumer Electronics,Widgets,South,2025-06-01,5088.3,5097.5,3,0.18048062775870166
+ensemble__industrial__sprockets__north,Industrial,Sprockets,North,2023-06-01,7382.150000000001,7352.700000000001,3,0.40053313748690705
+ensemble__industrial__sprockets__north,Industrial,Sprockets,North,2023-12-01,5696.9,5688.6,3,0.14590584678126906
+ensemble__industrial__sprockets__north,Industrial,Sprockets,North,2024-06-01,7779.85,7607.200000000001,3,2.269560416447571
+ensemble__industrial__sprockets__north,Industrial,Sprockets,North,2024-12-01,5975.25,5879.0,3,1.6371831944208197
+ensemble__industrial__sprockets__north,Industrial,Sprockets,North,2025-06-01,8228.05,8205.8,3,0.2711496746203905
+ensemble__industrial__sprockets__south,Industrial,Sprockets,South,2023-06-01,5495.5,5449.3,3,0.8478153157286222
+ensemble__industrial__sprockets__south,Industrial,Sprockets,South,2023-12-01,4871.8,4829.8,3,0.8696012257236324
+ensemble__industrial__sprockets__south,Industrial,Sprockets,South,2024-06-01,5799.2,5666.5,3,2.341833583340683
+ensemble__industrial__sprockets__south,Industrial,Sprockets,South,2024-12-01,5120.9,5133.2,3,0.2396166134185339
+ensemble__industrial__sprockets__south,Industrial,Sprockets,South,2025-06-01,5829.75,5646.8,3,3.239888078203581
 ets__gadgets__north,Consumer Electronics,Gadgets,North,2023-06-01,4679.6,4648.5,3,0.6690330214047621
 ets__gadgets__north,Consumer Electronics,Gadgets,North,2023-12-01,2479.9,2520.4,3,1.6068877955880019
 ets__gadgets__north,Consumer Electronics,Gadgets,North,2024-06-01,4988.6,4712.5,3,5.858885941644569

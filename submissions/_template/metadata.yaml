@@ -9,5 +9,5 @@ features_used:                     # free-form list of features the model used
   - lag12
   - trend
   - promo
-author: your_name
+submitter: your_name          # who owns this model (attribution; winners are per series)
 description: One line about the approach.

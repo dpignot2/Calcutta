@@ -16,7 +16,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from scoreboard import config, plotting  # noqa: E402
+from scoreboard import competition, config, ensemble, plotting  # noqa: E402
 from scoreboard.cli import LEADERBOARD_COLS, PRETTY  # noqa: E402
 from scoreboard.io import discover_submissions, load_ground_truth  # noqa: E402
 from scoreboard.scoring import (  # noqa: E402
@@ -34,11 +34,16 @@ st.set_page_config(page_title="Forecast Scoreboard", layout="wide")
 def load_everything():
     actuals = load_ground_truth()
     subs = discover_submissions()
-    metrics_df = compute_model_metrics(subs, actuals)
-    leaderboard = rank_leaderboard(metrics_df)
-    eval_df = build_eval_frame(subs, actuals)
+    all_subs = subs + (ensemble.build_ensembles(subs) if config.INCLUDE_ENSEMBLE else [])
+    eval_df = build_eval_frame(all_subs, actuals)
     window_df = window_demand(eval_df)
     per_horizon = per_horizon_metrics(eval_df)
+    metrics_df = compute_model_metrics(all_subs, actuals)
+    metrics_df, components, _ = competition.enrich_metrics(
+        metrics_df, all_subs, actuals, eval_df, window_df
+    )
+    leaderboard = rank_leaderboard(metrics_df)
+    leaderboard = competition.add_significance(leaderboard, components)
     return actuals, leaderboard, eval_df, window_df, per_horizon
 
 
@@ -81,6 +86,17 @@ grp = leaderboard[
 top = grp.sort_values("rank").head(top_n)
 ids = top["submission_id"].tolist()
 names = dict(zip(top["submission_id"], top["model_name"]))
+
+# --- Champion banner -------------------------------------------------------
+eligible = grp[~grp.get("is_ensemble", False).fillna(False) & grp.get("beats_baseline", False).fillna(False)]
+if not eligible.empty:
+    champ = eligible.sort_values("rank").iloc[0]
+    c1, c2, c3 = st.columns(3)
+    c1.metric("🏆 Champion", champ["model_name"], help=f"Submitter: {champ.get('submitter','—')}")
+    c2.metric("Window WAPE% (13-15mo)", f"{champ['window_wape']:.2f}",
+              help="Lowest cumulative-demand error over 13-15 months ahead.")
+    c3.metric("Skill vs naive", f"{champ.get('skill_window', float('nan')):.0f}%",
+              help="Improvement over a seasonal-naive baseline.")
 
 # --- Leaderboard -----------------------------------------------------------
 st.subheader(f"Leaderboard — {industry} · {pg} / {region}")

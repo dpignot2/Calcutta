@@ -6,5 +6,5 @@ region: South
 features_used:
 - ar
 - seasonal_diff
-author: demo
+submitter: priya
 description: Dummy SARIMA forecast for Consumer Electronics/Gadgets/South.

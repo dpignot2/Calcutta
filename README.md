@@ -87,6 +87,13 @@ pot_size,payout_r64,payout_r32,payout_s16,payout_e8,payout_f4,payout_champ,bonus
 5000,0.025,0.05,0.10,0.15,0.225,0.45,0.02,0.01
 ```
 
+Payouts can be written either way, and the dashboard works out which you used:
+
+- **Per round** (as above) — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.025` means the 32 first-round winners share 2.5% of the pot.
+- **Per winning team** — the share each winner gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot.
+
+The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that would pay out more than the pot either way is refused with a message.
+
 ### Step 5: Open the dashboard
 
 Double-click `calcutta_dashboard.html`. Click **📄 Upload CSVs** and upload `teams.csv`, `config.csv`, and optionally `history.csv`.
@@ -266,11 +273,11 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Initial sync** — Catches up on all sales that happened before you connected
 - **Cross-origin support** — Works between auctionpro.co and localhost via postMessage
 
-### Bayesian Pot Estimation
-- **Per-sale implied pots** — Each sale implies a total pot based on that team's EV share
-- **Higher-EV teams = more signal** — A 1-seed sale constrains the pot estimate more than a 16-seed
-- **90% Credible Interval** — Shows uncertainty range on pot estimate
-- **Confidence indicator** — Tightens as more teams sell
+### Pot Projection
+- **Collected ÷ expected share sold** — If the teams sold so far were expected to bring in 40% of the pot and brought in $4,000, the pot is heading for about $10,000. A team's expected share is mostly its share of the field's EV, with a small allowance for long shots selling above theirs
+- **Starting estimate fades out** — Early on the projection leans on `pot_size` from config; by a dozen or so sales it is driven by the auction
+- **Typical error and 90% range** — Both shrink as more of the field sells
+- **Lock the pot** — Type a pot size and press Lock to use your number for every EV, max bid and simulation; Unlock returns to the projection
 - **Projected vs Base** — Shows HOT/COLD/ON TRACK relative to initial estimate
 
 ### Suggestions Engine
@@ -407,6 +414,10 @@ When both Barttorvik and KenPom are present and disagree significantly (AdjEM ga
 | `live_bid` | Someone bids | team, amount, bidder, isMine |
 | `ping` | Every 5 seconds | (heartbeat) |
 
+### Team names that don't match
+
+Feed names are matched to your bracket by exact name, then common variants ("Duke Blue Devils", "Michigan State", "St. John's (NY)"). A name that matches no team is not recorded as a sale. It appears in a banner at the top of the dashboard where you pick the right team; the choice is remembered for the rest of the auction.
+
 ### Console Commands
 
 ```js
@@ -450,7 +461,7 @@ The dashboard is a single-file React app (~3,900 lines) rendered via Babel in th
 
 All computation happens client-side:
 - Monte Carlo tournament simulation (5,000 sims)
-- Bayesian pot estimation (Normal-Normal conjugate update)
+- Pot projection (ratio of collected to expected share sold, combined with a Normal prior)
 - Portfolio profit distribution (full MC with correlated tournament outcomes)
 - Ensemble probability blending (3 sources × 6 rounds × 64 teams)
 

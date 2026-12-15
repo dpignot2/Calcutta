@@ -57,23 +57,29 @@ const { useState, useEffect, useCallback, useMemo, useRef } = React;
 // CONSTANTS & HISTORICAL DATA
 // ============================================================
 
+// Share of teams at each seed that won at least 1, 2, ... 6 games.
+// Built from real results: every tournament from 1985 to 2025 (40 tournaments, 160
+// teams per seed). The raw counts are averaged, at equal weight, with the odds implied
+// by the seed ratings in syntheticRating() (which are fitted to 2,457 real tournament
+// games), so a seed with no deep run on record gets a small chance rather than zero.
+// Each column adds up to the number of teams that win that round: 32/16/8/4/2/1.
 const HISTORICAL_RATES = {
-  1: [0.99, 0.85, 0.67, 0.52, 0.36, 0.22],
-  2: [0.94, 0.70, 0.49, 0.32, 0.19, 0.10],
-  3: [0.85, 0.60, 0.36, 0.20, 0.11, 0.05],
-  4: [0.79, 0.53, 0.29, 0.14, 0.07, 0.03],
-  5: [0.64, 0.39, 0.18, 0.09, 0.04, 0.015],
-  6: [0.63, 0.37, 0.16, 0.07, 0.03, 0.01],
-  7: [0.60, 0.30, 0.12, 0.05, 0.02, 0.007],
-  8: [0.50, 0.25, 0.10, 0.04, 0.015, 0.005],
-  9: [0.50, 0.25, 0.09, 0.03, 0.01, 0.003],
-  10: [0.37, 0.18, 0.06, 0.02, 0.008, 0.002],
-  11: [0.40, 0.18, 0.07, 0.03, 0.01, 0.003],
-  12: [0.36, 0.16, 0.06, 0.02, 0.007, 0.002],
-  13: [0.21, 0.07, 0.02, 0.005, 0.001, 0.0003],
-  14: [0.15, 0.05, 0.01, 0.003, 0.001, 0.0002],
-  15: [0.07, 0.02, 0.005, 0.001, 0.0003, 0.0001],
-  16: [0.01, 0.003, 0.001, 0.0002, 0.0001, 0.00003],
+  1: [0.984, 0.824, 0.642, 0.423, 0.263, 0.161],
+  2: [0.929, 0.647, 0.433, 0.200, 0.0899, 0.0384],
+  3: [0.862, 0.532, 0.263, 0.108, 0.0576, 0.0216],
+  4: [0.798, 0.478, 0.158, 0.0844, 0.0270, 0.0114],
+  5: [0.651, 0.344, 0.0902, 0.0510, 0.0206, 0.00262],
+  6: [0.602, 0.285, 0.111, 0.0288, 0.0129, 0.00523],
+  7: [0.587, 0.190, 0.0754, 0.0231, 0.00750, 0.00439],
+  8: [0.504, 0.105, 0.0531, 0.0282, 0.0153, 0.00390],
+  9: [0.496, 0.0705, 0.0352, 0.0132, 0.00194, 0.000494],
+  10: [0.413, 0.145, 0.0540, 0.00996, 0.00185, 0.000452],
+  11: [0.398, 0.163, 0.0576, 0.0257, 0.00188, 0.000461],
+  12: [0.349, 0.132, 0.0186, 0.00357, 0.000810, 0.000165],
+  13: [0.202, 0.0453, 0.00324, 0.000605, 0.0000867, 0.0000110],
+  14: [0.138, 0.0196, 0.00192, 0.000208, 0.0000226, 0.00000216],
+  15: [0.0711, 0.0185, 0.00390, 0.0000625, 0.00000504, 0.000000356],
+  16: [0.0156, 0.000714, 0.0000475, 0.00000228, 0.0000000815, 0.00000000253],
 };
 
 const ROUND_NAMES = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
@@ -286,12 +292,11 @@ const BRACKET_PODS = {
 };
 
 /**
- * Seed-based matchup win probability (when no ratings available).
- * P(seedA beats seedB) using logistic model calibrated to historical upset rates.
+ * Seed-based matchup win probability (when no ratings available):
+ * P(seedA beats seedB) from the seed ratings fitted to real tournament games.
  */
 function historicalMatchupRate(seedA, seedB) {
-  const sA = 17 - seedA, sB = 17 - seedB;
-  return 1.0 / (1.0 + Math.pow(10, -(sA - sB) / 5.5));
+  return winProbability(syntheticRating(seedA), syntheticRating(seedB));
 }
 
 /**
@@ -435,7 +440,7 @@ function bracketAdjustedRates(team, regionTeams, allRegions) {
  * share of the pot held by the teams sold so far.
  */
 // All three set from a backtest on the two groups' past auctions (2022-2025), replaying
-// each in shuffled order: the 90% range then held the final pot 91-98% of the time.
+// each in shuffled order: the 90% range then held the final pot 89-97% of the time.
 // The prior is deliberately loose — one group's pot grew 57% and 70% year over year.
 const POT_PRIOR_CV = 0.50;       // uncertainty on the starting pot estimate from config
 const POT_PRICE_CV = 0.30;       // price noise around (pot × expected share), dollar-weighted
@@ -516,8 +521,9 @@ function vegasImpliedProb(odds) {
 /**
  * One team's advancement probabilities BEFORE field normalization, plus its
  * profile flags. Each team is modelled on its own here, so across the field
- * these do not add up to the number of slots in a round (they ran ~1.2 champions
- * with full data). normalizeFieldProbs() fixes that.
+ * these do not add up exactly to the number of slots in a round (about 1.1
+ * champions with the full 2026 data, more when ratings and seeds disagree).
+ * normalizeFieldProbs() fixes that.
  */
 function computeRawTeamModel(team, allTeams) {
   // Build region lookup for bracket path computation
@@ -1386,11 +1392,15 @@ function winProbability(ratingA, ratingB) {
 }
 
 /**
- * Synthetic rating from seed when team has no rating provided.
- * Calibrated so seed matchup win probs roughly match HISTORICAL_RATES for R64.
+ * Rating for a team that has none, from its seed alone (seeds 1-16).
+ * Fitted to 2,457 real tournament games (1985-2024) so that winProbability()
+ * on two of these reproduces how often one seed has beaten another — e.g. a
+ * 5-seed beats a 12-seed about 65% of the time, a 1 beats a 16 about 98%.
+ * A 1-seed is pinned at 30, close to a typical 1-seed's efficiency margin.
  */
+const SEED_RATINGS = [30.0, 24.5, 21.4, 19.8, 18.3, 17.9, 16.6, 15.8, 14.7, 14.2, 14.2, 11.7, 5.8, 2.6, -0.8, -9.6];
 function syntheticRating(seed) {
-  return 30 - (seed - 1) * (35 / 15);
+  return SEED_RATINGS[Math.max(1, Math.min(16, Math.round(seed) || 16)) - 1];
 }
 
 /**

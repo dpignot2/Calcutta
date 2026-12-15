@@ -167,6 +167,7 @@ Each team gets a probability of reaching each tournament round (R64 through Cham
 - Uses a logistic win probability function on AdjEM differences
 - Knows the actual bracket path — a 5-seed facing a strong 4-seed in R32 gets different odds than one facing a weak 4-seed
 - Falls back to pure historical seed rates if no ratings provided
+- The seed rates come from every tournament from 1985 to 2025 (how often each seed won at least one game, two games, and so on), and add up to exactly one champion, two finalists, four Final Four teams, etc. A team with no rating gets one from its seed, fitted to how often each seed has actually beaten each other seed (a 5-seed beats a 12-seed about 65% of the time)
 
 **Source 2: KenPom Round Probabilities** (from `kenpom_r64` through `kenpom_champ`)
 - Cumulative P(reach each round) from KenPom's 1-million-simulation tournament model

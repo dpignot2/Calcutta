@@ -98,14 +98,20 @@ const STORAGE_KEY = "calcutta-auction-state";
  * Everything in this dashboard works in per-winner fractions. A valid config
  * cannot pay out more than 100% of the pot, and that is what tells the two
  * apart: per-round shares read as per-winner would pay out several pots.
+ * Numbers that are too big to be per-winner fractions are read as per-round
+ * shares only when that reading lands nearer 100% of the pot; a per-winner
+ * config that is a few percent over is refused rather than divided down.
  *
  * Per-round shares that already add up to ~100% leave no room for bonuses, so
  * they are treated as shares of what is left after the bonuses are paid.
  *
  * Returns { payouts (per-winner, in ROUND_NAMES order), mode, roundTotal,
- * bonusTotal, total, scaledForBonuses, error }.
- * mode is "per-winner", "per-round" or "invalid".
+ * bonusTotal, total, scaledForBonuses, error, warning }.
+ * mode is "per-winner", "per-round" or "invalid". warning is set when a
+ * config loads but pays out less than PAYOUT_LOW_WARNING of the pot.
  */
+const PAYOUT_LOW_WARNING = 0.85;
+
 function normalizePayouts(rawPayouts, rawBonuses) {
   const PAYOUT_TOLERANCE = 0.02; // rounding slack on "adds up to 100%"
   const raw = ROUND_NAMES.map((rn) => {
@@ -125,24 +131,46 @@ function normalizePayouts(rawPayouts, rawBonuses) {
     error = "No round payouts found. Expected values for: " + ROUND_NAMES.join(", ") + ".";
   } else if (asPerWinner + bonusTotal <= 1 + PAYOUT_TOLERANCE) {
     mode = "per-winner";
-  } else if (asPerRound <= 1 + PAYOUT_TOLERANCE) {
-    mode = "per-round";
-    let scale = 1;
-    if (asPerRound + bonusTotal > 1 + PAYOUT_TOLERANCE) {
-      scale = Math.max(0, 1 - bonusTotal) / asPerRound;
-      scaledForBonuses = true;
-    }
-    perWinner = raw.map((f, i) => (f * scale) / WINNERS_PER_ROUND[i]);
   } else {
-    mode = "invalid";
-    error = "Payouts add up to more than the whole pot: " + Math.round(asPerRound * 100) + "% read as per-round shares, "
-      + Math.round(asPerWinner * 100) + "% read as per-winner fractions. Check the payout numbers.";
+    // Too much to be per-winner fractions. Reading the numbers as per-round shares is
+    // only believable if that lands nearer 100% of the pot than the per-winner reading
+    // does. Otherwise this is a per-winner config with a number that is too big, and
+    // dividing it by the winners in each round would quietly shrink every EV.
+    const perWinnerTotal = asPerWinner + bonusTotal;
+    const perRoundFits = asPerRound <= 1 + PAYOUT_TOLERANCE;
+    const needsScale = asPerRound + bonusTotal > 1 + PAYOUT_TOLERANCE;
+    const perRoundTotal = needsScale ? Math.max(bonusTotal, 1) : asPerRound + bonusTotal;
+    if (perRoundFits && Math.abs(1 - perRoundTotal) < perWinnerTotal - 1) {
+      mode = "per-round";
+      let scale = 1;
+      if (needsScale) {
+        scale = Math.max(0, 1 - bonusTotal) / asPerRound;
+        scaledForBonuses = true;
+      }
+      perWinner = raw.map((f, i) => (f * scale) / WINNERS_PER_ROUND[i]);
+    } else if (perRoundFits) {
+      mode = "invalid";
+      error = "Payouts and bonuses add up to " + Math.round(perWinnerTotal * 100) + "% of the pot, which is more than the whole pot. "
+        + "(Read as per-round shares they would pay out only " + Math.round(perRoundTotal * 100) + "%.) Check the payout and bonus numbers.";
+    } else {
+      mode = "invalid";
+      error = "Payouts add up to more than the whole pot: " + Math.round(asPerRound * 100) + "% read as per-round shares, "
+        + Math.round(asPerWinner * 100) + "% read as per-winner fractions. Check the payout numbers.";
+    }
   }
 
   const payouts = {};
   ROUND_NAMES.forEach((rn, i) => { payouts[rn] = perWinner[i]; });
   const roundTotal = perWinner.reduce((s, f, i) => s + f * WINNERS_PER_ROUND[i], 0);
-  return { payouts, mode, roundTotal, bonusTotal, total: roundTotal + bonusTotal, scaledForBonuses, error };
+  const total = roundTotal + bonusTotal;
+  // A config that pays out well under the whole pot loads, but is flagged: it is
+  // usually a mistyped number rather than a group keeping a sixth of the pot.
+  const warning = mode !== "invalid" && total < PAYOUT_LOW_WARNING
+    ? "Payouts and bonuses add up to only " + Math.round(total * 100) + "% of the pot"
+      + (mode === "per-round" ? " (read as per-round shares)" : "")
+      + ". If your group pays out the whole pot, check the payout numbers."
+    : null;
+  return { payouts, mode, roundTotal, bonusTotal, total, scaledForBonuses, error, warning };
 }
 
 /** Cumulative payout in dollars for 0..6 rounds won, scaled by ownership share. */
@@ -4261,6 +4289,11 @@ function CalcuttaDashboard() {
           ⚠️ <strong>Payout config problem</strong> — {payoutInfo.error} EVs and max bids are not reliable until this is fixed.
         </div>
       )}
+      {payoutInfo.warning && (
+        <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f97316", color: "#fed7aa", fontSize: 12 }}>
+          ⚠️ <strong>Check your payouts</strong> — {payoutInfo.warning}
+        </div>
+      )}
 
       {/* Live-feed names that match no team */}
       {unmatchedFeed.length > 0 && (
@@ -4795,7 +4828,7 @@ function CalcuttaDashboard() {
                 </div>
               </HelpTip>
               <HelpTip active={helpMode} text="How much of the pot the payout rules hand out. Configs can list payouts per winning team or per round; either is accepted and converted.">
-                <div style={{ fontSize: 10, color: payoutInfo.total > 1.02 ? "#f97316" : "#64748b", marginTop: 4 }}>
+                <div style={{ fontSize: 10, color: (payoutInfo.total > 1.02 || payoutInfo.warning) ? "#f97316" : "#64748b", marginTop: 4 }}>
                   Payouts: {(payoutInfo.roundTotal * 100).toFixed(1)}% rounds{payoutInfo.bonusTotal > 0 ? ` + ${(payoutInfo.bonusTotal * 100).toFixed(1)}% bonuses` : ""}
                   {payoutInfo.mode === "per-round" && (
                     <span title={"The config lists each round's total share of the pot. It was converted to a per-winner amount by dividing by the number of winners in the round." + (payoutInfo.scaledForBonuses ? " The round shares already added up to 100%, so the bonuses were taken off the top first." : "")}> · converted from per-round shares</span>

@@ -92,7 +92,7 @@ Payouts can be written either way, and the dashboard works out which you used:
 - **Per round** (as above) — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.025` means the 32 first-round winners share 2.5% of the pot.
 - **Per winning team** — the share each winner gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot.
 
-The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that would pay out more than the pot either way is refused with a message.
+The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
 
 ### Step 5: Open the dashboard
 

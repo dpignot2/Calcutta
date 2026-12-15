@@ -57,27 +57,35 @@ const { useState, useEffect, useCallback, useMemo, useRef } = React;
 // CONSTANTS & HISTORICAL DATA
 // ============================================================
 
+// Share of teams at each seed that won at least 1, 2, ... 6 games.
+// Built from real results: every tournament from 1985 to 2025 (40 tournaments, 160
+// teams per seed). The raw counts are averaged, at equal weight, with the odds implied
+// by the seed ratings in syntheticRating() (which are fitted to 2,457 real tournament
+// games), so a seed with no deep run on record gets a small chance rather than zero.
+// Each column adds up to the number of teams that win that round: 32/16/8/4/2/1.
 const HISTORICAL_RATES = {
-  1: [0.99, 0.85, 0.67, 0.52, 0.36, 0.22],
-  2: [0.94, 0.70, 0.49, 0.32, 0.19, 0.10],
-  3: [0.85, 0.60, 0.36, 0.20, 0.11, 0.05],
-  4: [0.79, 0.53, 0.29, 0.14, 0.07, 0.03],
-  5: [0.64, 0.39, 0.18, 0.09, 0.04, 0.015],
-  6: [0.63, 0.37, 0.16, 0.07, 0.03, 0.01],
-  7: [0.60, 0.30, 0.12, 0.05, 0.02, 0.007],
-  8: [0.50, 0.25, 0.10, 0.04, 0.015, 0.005],
-  9: [0.50, 0.25, 0.09, 0.03, 0.01, 0.003],
-  10: [0.37, 0.18, 0.06, 0.02, 0.008, 0.002],
-  11: [0.40, 0.18, 0.07, 0.03, 0.01, 0.003],
-  12: [0.36, 0.16, 0.06, 0.02, 0.007, 0.002],
-  13: [0.21, 0.07, 0.02, 0.005, 0.001, 0.0003],
-  14: [0.15, 0.05, 0.01, 0.003, 0.001, 0.0002],
-  15: [0.07, 0.02, 0.005, 0.001, 0.0003, 0.0001],
-  16: [0.01, 0.003, 0.001, 0.0002, 0.0001, 0.00003],
+  1: [0.984, 0.824, 0.642, 0.423, 0.263, 0.161],
+  2: [0.929, 0.647, 0.433, 0.200, 0.0899, 0.0384],
+  3: [0.862, 0.532, 0.263, 0.108, 0.0576, 0.0216],
+  4: [0.798, 0.478, 0.158, 0.0844, 0.0270, 0.0114],
+  5: [0.651, 0.344, 0.0902, 0.0510, 0.0206, 0.00262],
+  6: [0.602, 0.285, 0.111, 0.0288, 0.0129, 0.00523],
+  7: [0.587, 0.190, 0.0754, 0.0231, 0.00750, 0.00439],
+  8: [0.504, 0.105, 0.0531, 0.0282, 0.0153, 0.00390],
+  9: [0.496, 0.0705, 0.0352, 0.0132, 0.00194, 0.000494],
+  10: [0.413, 0.145, 0.0540, 0.00996, 0.00185, 0.000452],
+  11: [0.398, 0.163, 0.0576, 0.0257, 0.00188, 0.000461],
+  12: [0.349, 0.132, 0.0186, 0.00357, 0.000810, 0.000165],
+  13: [0.202, 0.0453, 0.00324, 0.000605, 0.0000867, 0.0000110],
+  14: [0.138, 0.0196, 0.00192, 0.000208, 0.0000226, 0.00000216],
+  15: [0.0711, 0.0185, 0.00390, 0.0000625, 0.00000504, 0.000000356],
+  16: [0.0156, 0.000714, 0.0000475, 0.00000228, 0.0000000815, 0.00000000253],
 };
 
 const ROUND_NAMES = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
+const WINNERS_PER_ROUND = [32, 16, 8, 4, 2, 1];
 // Payouts are PER-WINNER fractions of the pot. pot × frac = payout for one winner in that round.
+// Configs written as per-round shares are converted by normalizePayouts() below.
 const DEFAULT_PAYOUTS = { R64: 0.0075, R32: 0.0134, "Sweet 16": 0.0225, "Elite 8": 0.035, "Final Four": 0.0525, Championship: 0.07 };
 // Bonuses are fractions of the pot. Heartbreaker not modeled (random, can't predict who gets it).
 const DEFAULT_BONUSES = { womens_champ: 0.01, biggest_blowout: 0.02, heartbreaker: 0 };
@@ -86,6 +94,101 @@ const DEFAULT_CAP = 0;
 const RISK_DISCOUNT = 0.85;
 const VEGAS_DISAGREE_THRESHOLD = 1.5;
 const STORAGE_KEY = "calcutta-auction-state";
+
+/**
+ * Payout configs are written in one of two conventions:
+ *   per-winner — fraction of the pot paid to EACH team that wins the round
+ *                (R64 = 0.0075 → 32 winners → 24% of the pot in total)
+ *   per-round  — fraction of the pot paid out for the WHOLE round, shared by
+ *                its winners (R64 = 0.24)
+ * Everything in this dashboard works in per-winner fractions. A valid config
+ * cannot pay out more than 100% of the pot, and that is what tells the two
+ * apart: per-round shares read as per-winner would pay out several pots.
+ * Numbers that are too big to be per-winner fractions are read as per-round
+ * shares only when that reading lands nearer 100% of the pot; a per-winner
+ * config that is a few percent over is refused rather than divided down.
+ *
+ * Per-round shares that already add up to ~100% leave no room for bonuses, so
+ * they are treated as shares of what is left after the bonuses are paid.
+ *
+ * Returns { payouts (per-winner, in ROUND_NAMES order), mode, roundTotal,
+ * bonusTotal, total, scaledForBonuses, error, warning }.
+ * mode is "per-winner", "per-round" or "invalid". warning is set when a
+ * config loads but pays out less than PAYOUT_LOW_WARNING of the pot.
+ */
+const PAYOUT_LOW_WARNING = 0.85;
+
+function normalizePayouts(rawPayouts, rawBonuses) {
+  const PAYOUT_TOLERANCE = 0.02; // rounding slack on "adds up to 100%"
+  const raw = ROUND_NAMES.map((rn) => {
+    const v = Number(rawPayouts ? rawPayouts[rn] : 0);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  });
+  const bonusTotal = Object.values(rawBonuses || {}).reduce((s, v) => {
+    const n = Number(v);
+    return s + (Number.isFinite(n) && n > 0 ? n : 0);
+  }, 0);
+  const asPerWinner = raw.reduce((s, f, i) => s + f * WINNERS_PER_ROUND[i], 0);
+  const asPerRound = raw.reduce((s, f) => s + f, 0);
+
+  let mode, perWinner = raw, scaledForBonuses = false, error = null;
+  if (asPerRound <= 0) {
+    mode = "invalid";
+    error = "No round payouts found. Expected values for: " + ROUND_NAMES.join(", ") + ".";
+  } else if (asPerWinner + bonusTotal <= 1 + PAYOUT_TOLERANCE) {
+    mode = "per-winner";
+  } else {
+    // Too much to be per-winner fractions. Reading the numbers as per-round shares is
+    // only believable if that lands nearer 100% of the pot than the per-winner reading
+    // does. Otherwise this is a per-winner config with a number that is too big, and
+    // dividing it by the winners in each round would quietly shrink every EV.
+    const perWinnerTotal = asPerWinner + bonusTotal;
+    const perRoundFits = asPerRound <= 1 + PAYOUT_TOLERANCE;
+    const needsScale = asPerRound + bonusTotal > 1 + PAYOUT_TOLERANCE;
+    const perRoundTotal = needsScale ? Math.max(bonusTotal, 1) : asPerRound + bonusTotal;
+    if (perRoundFits && Math.abs(1 - perRoundTotal) < perWinnerTotal - 1) {
+      mode = "per-round";
+      let scale = 1;
+      if (needsScale) {
+        scale = Math.max(0, 1 - bonusTotal) / asPerRound;
+        scaledForBonuses = true;
+      }
+      perWinner = raw.map((f, i) => (f * scale) / WINNERS_PER_ROUND[i]);
+    } else if (perRoundFits) {
+      mode = "invalid";
+      error = "Payouts and bonuses add up to " + Math.round(perWinnerTotal * 100) + "% of the pot, which is more than the whole pot. "
+        + "(Read as per-round shares they would pay out only " + Math.round(perRoundTotal * 100) + "%.) Check the payout and bonus numbers.";
+    } else {
+      mode = "invalid";
+      error = "Payouts add up to more than the whole pot: " + Math.round(asPerRound * 100) + "% read as per-round shares, "
+        + Math.round(asPerWinner * 100) + "% read as per-winner fractions. Check the payout numbers.";
+    }
+  }
+
+  const payouts = {};
+  ROUND_NAMES.forEach((rn, i) => { payouts[rn] = perWinner[i]; });
+  const roundTotal = perWinner.reduce((s, f, i) => s + f * WINNERS_PER_ROUND[i], 0);
+  const total = roundTotal + bonusTotal;
+  // A config that pays out well under the whole pot loads, but is flagged: it is
+  // usually a mistyped number rather than a group keeping a sixth of the pot.
+  const warning = mode !== "invalid" && total < PAYOUT_LOW_WARNING
+    ? "Payouts and bonuses add up to only " + Math.round(total * 100) + "% of the pot"
+      + (mode === "per-round" ? " (read as per-round shares)" : "")
+      + ". If your group pays out the whole pot, check the payout numbers."
+    : null;
+  return { payouts, mode, roundTotal, bonusTotal, total, scaledForBonuses, error, warning };
+}
+
+/** Cumulative payout in dollars for 0..6 rounds won, scaled by ownership share. */
+function buildPayoutTable(pot, payouts, share = 1) {
+  const table = [0];
+  let cum = 0;
+  for (const rn of ROUND_NAMES) {
+    cum += pot * (payouts[rn] || 0) * share;
+    table.push(cum);
+  }
+  return table;
+}
 
 // Expected margin of victory in R64 games by seed matchup (points)
 const R64_EXPECTED_MARGINS = {
@@ -189,12 +292,11 @@ const BRACKET_PODS = {
 };
 
 /**
- * Seed-based matchup win probability (when no ratings available).
- * P(seedA beats seedB) using logistic model calibrated to historical upset rates.
+ * Seed-based matchup win probability (when no ratings available):
+ * P(seedA beats seedB) from the seed ratings fitted to real tournament games.
  */
 function historicalMatchupRate(seedA, seedB) {
-  const sA = 17 - seedA, sB = 17 - seedB;
-  return 1.0 / (1.0 + Math.pow(10, -(sA - sB) / 5.5));
+  return winProbability(syntheticRating(seedA), syntheticRating(seedB));
 }
 
 /**
@@ -307,63 +409,108 @@ function bracketAdjustedRates(team, regionTeams, allRegions) {
 }
 
 /**
- * Bayesian pot estimation using Normal-Normal conjugate update.
- * Each sale implies a pot size (collected_so_far / fraction_sold).
- * These are noisy observations. Prior is the base pot estimate.
+ * Projected final pot.
  *
- * Returns { mean, std, confidence } for the posterior pot estimate.
+ * Estimator: money collected ÷ the share of the pot those teams were expected
+ * to bring in ("ratio of sums"). If the teams sold so far were expected to
+ * make up 40% of the pot and brought in $4,000, the pot is heading for about
+ * $10,000. Summing before dividing weights every sale by its dollars, so one
+ * $25 sale of a long shot can't swing the projection the way a per-sale
+ * average does.
+ *
+ * Expected share of the pot: mostly the team's share of the field's EV, with a
+ * small equal slice for every team (POT_LONGSHOT_BLEND). Long shots sell for
+ * more than their EV share — in both groups' past auctions seeds 9-16 brought
+ * in about 17% of the pot on about 11% of the EV — and without the equal slice
+ * the projection drifts when an auction runs in seed order.
+ *
+ * Uncertainty: model each price as (pot × expected share × noise), noise CV =
+ * POT_PRICE_CV. The projection is then off by the noise in the sold teams
+ * (scaled up to the whole field) plus the noise still to come from the unsold
+ * teams, which shrinks to zero as the auction finishes.
+ *
+ * That estimate is combined with the prior (the pot size from config) by
+ * precision weighting, so early on — few sales, wide error — the prior still
+ * counts, and it fades as sales accumulate.
+ *
+ * Sales whose name matches no team count toward money collected but not
+ * toward the ratio.
+ *
+ * Returns { mean, std, ciLow, ciHigh, shareSold } — shareSold is the expected
+ * share of the pot held by the teams sold so far.
  */
-const BAYESIAN_PRIOR_CV = 0.30; // 30% prior uncertainty — wide enough to let data speak quickly
-const BAYESIAN_OBS_CV = 0.25;   // 25% observation noise — high-EV teams give strong signals
+// All three set from a backtest on the two groups' past auctions (2022-2025), replaying
+// each in shuffled order: the 90% range then held the final pot 89-97% of the time.
+// The prior is deliberately loose — one group's pot grew 57% and 70% year over year.
+const POT_PRIOR_CV = 0.50;       // uncertainty on the starting pot estimate from config
+const POT_PRICE_CV = 0.30;       // price noise around (pot × expected share), dollar-weighted
+const POT_LONGSHOT_BLEND = 0.10; // slice of the pot assumed to split equally across teams
 
 function bayesianPotUpdate(priorMean, sold, allTeams, evShares) {
-  const nSold = Object.keys(sold).length;
+  const soldEntries = Object.entries(sold);
+  const nSold = soldEntries.length;
   const nTotal = allTeams.length || 64;
-  const totalCollected = Object.values(sold).reduce((s, v) => s + v, 0);
-  if (nSold === 0) return { mean: priorMean, std: priorMean * BAYESIAN_PRIOR_CV, confidence: 0, ciLow: 0, ciHigh: 0 };
+  const totalCollected = soldEntries.reduce((s, [, v]) => s + v, 0);
+  const priorStd = priorMean * POT_PRIOR_CV;
+  if (nSold === 0) return { mean: priorMean, std: priorStd, ciLow: 0, ciHigh: 0, shareSold: 0 };
 
-  // All teams sold — pot is known exactly, no estimation needed
-  if (nSold >= nTotal) {
-    return { mean: totalCollected, std: 0, confidence: 1, ciLow: totalCollected, ciHigh: totalCollected };
-  }
-
-  const priorStd = priorMean * BAYESIAN_PRIOR_CV;
-  const obsStd = priorMean * BAYESIAN_OBS_CV;
-
-  // Per-sale implied pots: each sale implies a total pot based on
-  // that team's share of total EV. Higher-EV teams give more
-  // informative observations (e.g. a 1-seed selling for $1,200
-  // implies pot more precisely than a 16-seed selling for $5).
-  const observations = [];
-  for (const [name, price] of Object.entries(sold)) {
-    const share = evShares[name];
-    if (share && share > 0.001) {
-      observations.push(price / share);
+  // Expected share of the pot per team (sums to 1 over the bracket), and the
+  // squared shares needed for the variance
+  const shares = evShares || {};
+  let evAll = 0;
+  for (const t of allTeams) evAll += shares[t.name] || 0;
+  const hasShares = evAll > 0;
+  const expShare = {};
+  let sumSqAll = 0;
+  if (hasShares) {
+    for (const t of allTeams) {
+      const s = (1 - POT_LONGSHOT_BLEND) * ((shares[t.name] || 0) / evAll) + POT_LONGSHOT_BLEND / allTeams.length;
+      expShare[t.name] = s; sumSqAll += s * s;
     }
   }
-
-  // Fallback: simple extrapolation if no per-team EV data available
-  if (observations.length === 0) {
-    observations.push(totalCollected / (nSold / nTotal));
+  let shareSold = 0, sumSqSold = 0, collectedMatched = 0;
+  for (const [name, price] of soldEntries) {
+    const s = expShare[name] || 0;
+    if (s > 0) { shareSold += s; sumSqSold += s * s; collectedMatched += price; }
   }
 
-  const tau0Sq = priorStd * priorStd;
-  const sigmaSq = obsStd * obsStd;
-  const n = observations.length;
-  const sumX = observations.reduce((s, v) => s + v, 0);
+  // All teams sold — pot is known exactly, no estimation needed
+  const nTeamsSold = allTeams.filter((t) => sold[t.name] != null).length;
+  if (allTeams.length > 0 && nTeamsSold >= allTeams.length) {
+    return { mean: totalCollected, std: 0, ciLow: totalCollected, ciHigh: totalCollected, shareSold: 1 };
+  }
 
-  const postPrecision = 1.0 / tau0Sq + n / sigmaSq;
-  const postVar = 1.0 / postPrecision;
-  const postMean = postVar * (priorMean / tau0Sq + sumX / sigmaSq);
-  const postStd = Math.sqrt(postVar);
-  const confidence = Math.min(1.0, nSold / nTotal * 1.5);
+  let estimate, estimateStd, fracSold;
+  if (hasShares && shareSold > 0) {
+    fracSold = Math.min(1, shareSold);
+    const fracLeft = 1 - fracSold;
+    estimate = collectedMatched / fracSold;
+    const sqLeft = Math.max(0, sumSqAll - sumSqSold);
+    const relVar = POT_PRICE_CV * POT_PRICE_CV * ((fracLeft / fracSold) * (fracLeft / fracSold) * sumSqSold + sqLeft);
+    estimateStd = estimate * Math.sqrt(relVar);
+  } else {
+    // No per-team EV data: extrapolate by team count, with wide error bars
+    fracSold = Math.min(1, nSold / nTotal);
+    estimate = totalCollected / fracSold;
+    estimateStd = estimate * POT_PRICE_CV * Math.sqrt((1 - fracSold) / Math.max(1, nSold));
+  }
 
-  // 90% credible interval
-  const ciLow = postMean - 1.645 * postStd;
-  const ciHigh = postMean + 1.645 * postStd;
+  // Combine with the prior (precision weighting)
+  let postMean, postStd;
+  if (estimateStd <= 0) {
+    postMean = estimate; postStd = 0;
+  } else {
+    const wPrior = 1 / (priorStd * priorStd);
+    const wData = 1 / (estimateStd * estimateStd);
+    postMean = (priorMean * wPrior + estimate * wData) / (wPrior + wData);
+    postStd = Math.sqrt(1 / (wPrior + wData));
+  }
 
-  // Floor at actual collected (pot can't be less than what's already in)
-  return { mean: Math.max(postMean, totalCollected), std: postStd, confidence, ciLow, ciHigh };
+  // The pot can't end below what's already been collected
+  const mean = Math.max(postMean, totalCollected);
+  const ciLow = Math.max(totalCollected, mean - 1.645 * postStd);
+  const ciHigh = Math.max(mean, mean + 1.645 * postStd);
+  return { mean, std: postStd, ciLow, ciHigh, shareSold: fracSold };
 }
 
 function vegasImpliedProb(odds) {
@@ -371,7 +518,14 @@ function vegasImpliedProb(odds) {
   return odds > 0 ? 100.0 / (odds + 100.0) : Math.abs(odds) / (Math.abs(odds) + 100.0);
 }
 
-function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs) {
+/**
+ * One team's advancement probabilities BEFORE field normalization, plus its
+ * profile flags. Each team is modelled on its own here, so across the field
+ * these do not add up exactly to the number of slots in a round (about 1.1
+ * champions with the full 2026 data, more when ratings and seeds disagree).
+ * normalizeFieldProbs() fixes that.
+ */
+function computeRawTeamModel(team, allTeams) {
   // Build region lookup for bracket path computation
   const allRegions = {};
   for (const t of allTeams) {
@@ -539,6 +693,148 @@ function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs
     finalProbs = [adjCond[0]];
     for (let i = 1; i < 6; i++) finalProbs.push(finalProbs[i - 1] * adjCond[i]);
   }
+
+  return { bracketProbs, kenpomProbs, baseProbs, finalProbs, profile, profileAdj, deViggedTitle };
+}
+
+// Seeds that compete for one slot in each intra-region round (R64, R32, S16, E8).
+const ROUND_SEED_PODS = [
+  [[1, 16], [8, 9], [5, 12], [4, 13], [6, 11], [3, 14], [7, 10], [2, 15]],
+  [[1, 16, 8, 9], [5, 12, 4, 13], [6, 11, 3, 14], [7, 10, 2, 15]],
+  [[1, 16, 8, 9, 5, 12, 4, 13], [6, 11, 3, 14, 7, 10, 2, 15]],
+  [[1, 16, 8, 9, 5, 12, 4, 13, 6, 11, 3, 14, 7, 10, 2, 15]],
+];
+
+/**
+ * Make advancement probabilities consistent across the field.
+ *
+ * Exactly one team comes out of every game, so within each "pod" (the teams
+ * competing for one slot in a round) the probabilities of winning that round
+ * must add up to 1: two teams per R64 game, four per R32 slot, ... a whole
+ * region for the Elite 8, two regions for a Final Four game, everyone for the
+ * title. Across the field that gives 32, 16, 8, 4, 2, 1.
+ *
+ * Works round by round on conditional probabilities: each team's chance of
+ * winning round k is its (already normalized) chance of reaching it × its raw
+ * conditional win rate, rescaled so the pod adds up to 1. A team can never be
+ * more likely to win round k than to reach it, so the rescale is capped there
+ * and the remainder is shared among the pod's other teams.
+ *
+ * Pods with a missing seed line (partial brackets) are left unscaled.
+ *
+ * rawByName: Map(name → probs[6]). Returns Map(name → normalized probs[6]).
+ */
+function normalizeFieldProbs(allTeams, rawByName) {
+  // Region order = order regions first appear in allTeams. bracketAdjustedRates
+  // and simulateTournament pair regions 0v1 and 2v3 the same way.
+  const regions = {};
+  for (const t of allTeams) {
+    if (!regions[t.region]) regions[t.region] = [];
+    regions[t.region].push(t);
+  }
+  const regionNames = Object.keys(regions);
+
+  const podFor = (regionTeams, seeds) => {
+    const pod = regionTeams.filter((t) => seeds.includes(t.seed));
+    const seedsPresent = new Set(pod.map((t) => t.seed));
+    return seeds.every((s) => seedsPresent.has(s)) ? pod : null; // null = incomplete
+  };
+
+  const podsByRound = [[], [], [], [], [], []];
+  for (let k = 0; k < 4; k++) {
+    for (const rn of regionNames) {
+      for (const seeds of ROUND_SEED_PODS[k]) {
+        const pod = podFor(regions[rn], seeds);
+        if (pod) podsByRound[k].push(pod);
+      }
+    }
+  }
+  const fullRegion = (rn) => podFor(regions[rn], ROUND_SEED_PODS[3][0]);
+  if (regionNames.length === 4 && regionNames.every((rn) => fullRegion(rn))) {
+    podsByRound[4].push([...regions[regionNames[0]], ...regions[regionNames[1]]]);
+    podsByRound[4].push([...regions[regionNames[2]], ...regions[regionNames[3]]]);
+    podsByRound[5].push([...allTeams]);
+  }
+
+  const out = new Map();
+  for (const t of allTeams) out.set(t.name, []);
+
+  for (let k = 0; k < 6; k++) {
+    const reach = (t) => (k === 0 ? 1 : out.get(t.name)[k - 1]);
+    const rawCond = (t) => {
+      const raw = rawByName.get(t.name) || [];
+      const before = k === 0 ? 1 : (raw[k - 1] || 0);
+      return before > 0 ? Math.min(1, Math.max(0, (raw[k] || 0) / before)) : 0;
+    };
+    const inPod = new Set();
+
+    for (const pod of podsByRound[k]) {
+      const prev = pod.map(reach);
+      const w = pod.map((t, i) => prev[i] * rawCond(t));
+      const sumW = w.reduce((s, v) => s + v, 0);
+      pod.forEach((t) => inPod.add(t.name));
+      if (sumW <= 0) { pod.forEach((t) => out.get(t.name).push(0)); continue; }
+
+      // Scale λ so Σ min(prev_i, λ·w_i) = 1. Usually no cap binds and λ = 1/Σw.
+      let lambda = 1 / sumW;
+      if (w.some((v, i) => lambda * v > prev[i] + 1e-12)) {
+        const total = (l) => w.reduce((s, v, i) => s + Math.min(prev[i], l * v), 0);
+        let lo = 0;
+        let hi = Math.max(...w.map((v, i) => (v > 0 ? prev[i] / v : 0)));
+        if (total(hi) < 1) {
+          lambda = hi; // not enough probability reaches this round to fill the slot
+        } else {
+          for (let it = 0; it < 60; it++) {
+            const mid = (lo + hi) / 2;
+            if (total(mid) < 1) lo = mid; else hi = mid;
+          }
+          lambda = hi;
+        }
+      }
+      pod.forEach((t, i) => out.get(t.name).push(Math.min(prev[i], lambda * w[i])));
+    }
+
+    // Teams outside any complete pod this round: keep their raw conditional.
+    for (const t of allTeams) {
+      if (!inPod.has(t.name)) out.get(t.name).push(reach(t) * rawCond(t));
+    }
+  }
+  return out;
+}
+
+/**
+ * Field-wide model: every team's raw model plus normalized round probabilities.
+ * Cached per allTeams array, because computeTeamAnalysis is called once per
+ * team (and again on every pot update) but the field only changes when the
+ * bracket does.
+ */
+const FIELD_MODEL_CACHE = new WeakMap();
+function getFieldModel(allTeams) {
+  let model = FIELD_MODEL_CACHE.get(allTeams);
+  if (model) return model;
+  const rawModels = new Map();
+  const rawProbs = new Map();
+  for (const t of allTeams) {
+    const m = computeRawTeamModel(t, allTeams);
+    rawModels.set(t.name, m);
+    rawProbs.set(t.name, m.finalProbs);
+  }
+  const normalized = normalizeFieldProbs(allTeams, rawProbs);
+  model = new Map();
+  for (const t of allTeams) {
+    model.set(t.name, { ...rawModels.get(t.name), finalProbs: normalized.get(t.name) });
+  }
+  FIELD_MODEL_CACHE.set(allTeams, model);
+  return model;
+}
+
+function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs) {
+  // Probabilities come from the field model so they are consistent across teams
+  // (one winner per game). A team that isn't in the field falls back to its
+  // own un-normalized model.
+  const fieldEntry = Array.isArray(allTeams) && allTeams.length ? getFieldModel(allTeams).get(team.name) : null;
+  const { bracketProbs, kenpomProbs, baseProbs, finalProbs, profile, profileAdj, deViggedTitle } =
+    fieldEntry || computeRawTeamModel(team, allTeams || [team]);
 
   // Round EVs — payouts are per-winner fractions, so pot × frac = payout per winner
   const roundEvs = {};
@@ -1096,11 +1392,15 @@ function winProbability(ratingA, ratingB) {
 }
 
 /**
- * Synthetic rating from seed when team has no rating provided.
- * Calibrated so seed matchup win probs roughly match HISTORICAL_RATES for R64.
+ * Rating for a team that has none, from its seed alone (seeds 1-16).
+ * Fitted to 2,457 real tournament games (1985-2024) so that winProbability()
+ * on two of these reproduces how often one seed has beaten another — e.g. a
+ * 5-seed beats a 12-seed about 65% of the time, a 1 beats a 16 about 98%.
+ * A 1-seed is pinned at 30, close to a typical 1-seed's efficiency margin.
  */
+const SEED_RATINGS = [30.0, 24.5, 21.4, 19.8, 18.3, 17.9, 16.6, 15.8, 14.7, 14.2, 14.2, 11.7, 5.8, 2.6, -0.8, -9.6];
 function syntheticRating(seed) {
-  return 30 - (seed - 1) * (35 / 15);
+  return SEED_RATINGS[Math.max(1, Math.min(16, Math.round(seed) || 16)) - 1];
 }
 
 /**
@@ -1213,19 +1513,65 @@ function simulateTournament(allTeams, nSims) {
  * Compute the dollar payout for a team that won `roundsWon` rounds (0-6).
  */
 function payoutForRoundsWon(roundsWon, pot, payouts, bonuses) {
+  // Rounds are looked up by name, so the key order of `payouts` doesn't matter.
   let total = 0;
-  const rnames = Object.keys(payouts);
-  for (let i = 0; i < roundsWon && i < rnames.length; i++) {
-    const frac = payouts[rnames[i]] || 0;
+  for (let i = 0; i < roundsWon && i < ROUND_NAMES.length; i++) {
+    const frac = payouts[ROUND_NAMES[i]] || 0;
     total += pot * frac;
   }
   return total;
 }
 
 /**
+ * Build the Monte Carlo entries for a portfolio: one entry per team, with both
+ * the cost AND the payout scaled by the share you own. (Owning 50% of a team
+ * costs half the price and collects half its winnings.)
+ *
+ * Positions from a previous auction pay on that auction's pot and payout
+ * rules. A team owned in two auctions ("doubling down") is a single entry
+ * whose cost and payout table are the sum of both positions — both ride on
+ * the same tournament result.
+ *
+ * Each entry: { name, price (your cost), payoutTable (your $ for 0..6 wins), auction }.
+ */
+function buildPortfolioEntries({ myTeams, splitTeams, prevPortfolio, pot, payouts }) {
+  const byName = new Map();
+  const add = (name, cost, table, auction) => {
+    const existing = byName.get(name);
+    if (existing) {
+      existing.price += cost;
+      existing.payoutTable = existing.payoutTable.map((v, i) => v + table[i]);
+    } else {
+      byName.set(name, { name, price: cost, payoutTable: table, auction });
+    }
+  };
+  for (const [name, price] of Object.entries(myTeams || {})) {
+    add(name, price, buildPayoutTable(pot, payouts, 1), "Current");
+  }
+  for (const [name, info] of Object.entries(splitTeams || {})) {
+    if (myTeams && myTeams[name]) continue; // full ownership recorded — same rule as the portfolio summary
+    const share = info.share || 0.5;
+    add(name, info.price * share, buildPayoutTable(pot, payouts, share), "Current");
+  }
+  for (const p of prevPortfolio || []) {
+    const share = p.share || 1;
+    const table = (p.payouts && p.potSize)
+      ? buildPayoutTable(p.potSize, p.payouts, share)
+      : buildPayoutTable(pot, payouts, share);
+    add(p.team, p.pricePaid * share, table, p.auction || "Previous");
+  }
+  return [...byName.values()];
+}
+
+/**
  * Run portfolio distribution analysis using bracket-aware sim matrix.
  * Because the simMatrix was produced by a proper bracket sim, two teams
  * that play each other early can never both advance — correlations are correct.
+ *
+ * Each entry is { name, price } plus either `payoutTable` (dollars for 0..6
+ * wins, already scaled by share — see buildPortfolioEntries) or `share`
+ * (fraction owned, default 1) applied to the current auction's payouts.
+ * `price` is always what YOU paid, i.e. already scaled by share.
  */
 function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonuses) {
   if (!teamEntries.length || !simMatrix) return null;
@@ -1234,16 +1580,10 @@ function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonu
   const nSims = firstKey ? simMatrix[firstKey].length : MC_SIMS;
   const totalCost = teamEntries.reduce((s, t) => s + t.price, 0);
 
-  // Precompute default payout table (current auction)
-  const defaultPayoutTable = [];
-  for (let rw = 0; rw <= 6; rw++) {
-    defaultPayoutTable.push(payoutForRoundsWon(rw, pot, payouts, bonuses));
-  }
-
-  // Build per-entry payout tables (prev auction entries may have their own)
+  // Per-entry payout tables, scaled by ownership share
   const entryPayoutTables = teamEntries.map(t => {
-    if (t.prevPayoutTable) return t.prevPayoutTable;
-    return defaultPayoutTable;
+    if (t.payoutTable) return t.payoutTable;
+    return buildPayoutTable(pot, payouts, t.share != null ? t.share : 1);
   });
 
   // Sum per-sim payouts using the correlated sim matrix
@@ -1326,7 +1666,17 @@ function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonu
  * Uses bracket-aware sim matrix for correlated outcomes.
  */
 function computeWhatifImpact(currentEntries, candidateName, candidatePrice, simMatrix, allTeams, pot, payouts, bonuses) {
-  const newEntries = [...currentEntries, { name: candidateName, price: candidatePrice }];
+  // The candidate is evaluated as a full purchase: whole price, whole payout.
+  const candCost = candidatePrice;
+  const candTable = buildPayoutTable(pot, payouts, 1);
+  const tableOf = (e) => e.payoutTable || buildPayoutTable(pot, payouts, e.share != null ? e.share : 1);
+  // Already own this team from another auction → one combined position, not two rows.
+  const owned = currentEntries.find((e) => e.name === candidateName);
+  const newEntries = owned
+    ? currentEntries.map((e) => (e === owned
+        ? { ...e, price: e.price + candCost, payoutTable: tableOf(e).map((v, i) => v + candTable[i]) }
+        : e))
+    : [...currentEntries, { name: candidateName, price: candCost, payoutTable: candTable }];
 
   const currentDist = computePortfolioDistribution(currentEntries, simMatrix, pot, payouts, bonuses);
   const newDist = computePortfolioDistribution(newEntries, simMatrix, pot, payouts, bonuses);
@@ -1366,9 +1716,9 @@ function computeWhatifImpact(currentEntries, candidateName, candidatePrice, simM
   const dStd = newDist.stdDev - currentDist.stdDev;
 
   let verdict, verdictColor, verdictIcon;
-  if (dPprofit > 0.02 && dP10 > -candidatePrice * 0.5) {
+  if (dPprofit > 0.02 && dP10 > -candCost * 0.5) {
     verdict = "GOOD ADD"; verdictColor = "#22c55e"; verdictIcon = "✅";
-  } else if (dPprofit > 0.02 && dP10 < -candidatePrice * 0.5) {
+  } else if (dPprofit > 0.02 && dP10 < -candCost * 0.5) {
     verdict = "HIGH VARIANCE"; verdictColor = "#f97316"; verdictIcon = "⚠️";
   } else if (dPprofit < -0.02) {
     verdict = "PORTFOLIO DRAG"; verdictColor = "#ef4444"; verdictIcon = "❌";
@@ -1426,14 +1776,16 @@ function parsePrevPortfolioCSV(csv) {
     // Per-auction payout structure (optional columns)
     const pr64 = col("payout_r64") >= 0 ? parseFloat(cols[col("payout_r64")]) : null;
     if (pr64 != null) {
-      entry.payouts = {
-        R64: pr64,
+      // Accept per-winner fractions or per-round shares, same as the main config
+      const norm = normalizePayouts({
+        R64: pr64 || 0,
         R32: parseFloat(cols[col("payout_r32")]) || 0,
         "Sweet 16": parseFloat(cols[col("payout_s16")]) || 0,
         "Elite 8": parseFloat(cols[col("payout_e8")]) || 0,
         "Final Four": parseFloat(cols[col("payout_f4")]) || 0,
         Championship: parseFloat(cols[col("payout_champ")]) || 0,
-      };
+      }, null);
+      if (norm.mode !== "invalid") entry.payouts = norm.payouts;
     }
     if (entry.team && entry.pricePaid > 0) results.push(entry);
   }
@@ -1708,6 +2060,229 @@ const SAMPLE_MY_TEAMS = {
 };
 
 // ============================================================
+// LIVE FEED TEAM-NAME MATCHING
+// ============================================================
+
+/**
+ * Known feed spellings → bracket names. This is only a fallback: an alias is
+ * used only after an exact match has failed, and only when its target is
+ * actually a team in the loaded bracket (so a play-in alias from one year can
+ * never rename a team in another). "__NOMATCH__" marks names that must never
+ * be fuzzy-matched (Penn State is not Penn).
+ */
+const FEED_TEAM_ALIASES = {
+  "michigan state": "Michigan St.",
+  "michigan st": "Michigan St.",
+  "ohio state": "Ohio St.",
+  "ohio st": "Ohio St.",
+  "iowa state": "Iowa St.",
+  "iowa st": "Iowa St.",
+  "utah state": "Utah St.",
+  "utah st": "Utah St.",
+  "wright state": "Wright St.",
+  "wright st": "Wright St.",
+  "kennesaw state": "Kennesaw St.",
+  "kennesaw st": "Kennesaw St.",
+  "north dakota state": "North Dakota St.",
+  "north dakota st": "North Dakota St.",
+  "tennessee state": "Tennessee St.",
+  "tennessee st": "Tennessee St.",
+  "connecticut": "UConn",
+  "uconn huskies": "UConn",
+  "saint marys": "Saint Mary's",
+  "saint mary's": "Saint Mary's",
+  "st marys": "Saint Mary's",
+  "st johns": "St. John's",
+  "st. johns": "St. John's",
+  "st john's": "St. John's",
+  "saint johns": "St. John's",
+  "miami": "Miami (FL)",
+  "miami fl": "Miami (FL)",
+  "miami florida": "Miami (FL)",
+  "miami ohio": "Miami (Ohio)",
+  "miami oh": "Miami (Ohio)",
+  "queens": "Queens (N.C.)",
+  "queens nc": "Queens (N.C.)",
+  "texas / nc state": "Texas/NC State",
+  "texas nc state": "Texas/NC State",
+  "umbc / howard": "UMBC/Howard",
+  "umbc howard": "UMBC/Howard",
+  "prairie view a&m / lehigh": "Prairie View A&M/Lehigh",
+  "prairie view lehigh": "Prairie View A&M/Lehigh",
+  "miami ohio / smu": "Miami (Ohio)/SMU",
+  "miami oh / smu": "Miami (Ohio)/SMU",
+  "miami ohio smu": "Miami (Ohio)/SMU",
+  "cal state baptist": "Cal Baptist",
+  "california baptist": "Cal Baptist",
+  // Saint Louis variants
+  "st louis": "Saint Louis",
+  "st. louis": "Saint Louis",
+  "saint louis": "Saint Louis",
+  // Long Island University
+  "liu": "Long Island",
+  "long island university": "Long Island",
+  // Safety: prevent "Penn State" from matching "Penn"
+  "penn state": "__NOMATCH__",
+  "penn st": "__NOMATCH__",
+  // Safety: prevent bare "Texas" from matching play-in when Texas A&M/Tech intended
+  "texas am": "Texas A&M",
+  "texas a&m": "Texas A&M",
+  "texas a and m": "Texas A&M",
+  "texas tech": "Texas Tech",
+  // AuctionPro abbreviations
+  "n dakota st": "North Dakota St.", "n dakota st.": "North Dakota St.",
+  "n carolina": "North Carolina",
+  "miami (oh) / smu": "Miami (Ohio)/SMU",
+  "st clara": "Santa Clara", "st. clara": "Santa Clara",
+  // Danny's auction full names (with mascots stripped by scraper)
+  "central florida": "UCF", "central florida knights": "UCF", "ucf knights": "UCF",
+  "liu brooklyn": "Long Island", "liu brooklyn sharks": "Long Island", "liu sharks": "Long Island",
+  "howard": "UMBC/Howard", "howard bison": "UMBC/Howard",
+  "texas longhorns": "Texas/NC State",
+  "nc state wolfpack": "Texas/NC State", "nc state": "Texas/NC State",
+  "hawaii": "Hawaii", "hawai'i": "Hawaii", "hawai'i rainbow warriors": "Hawaii",
+  "hawaii rainbow warriors": "Hawaii",
+  "pennsylvania": "Penn", "pennsylvania quakers": "Penn",
+  "mcneese state": "McNeese", "mcneese state cowboys": "McNeese", "mcneese cowboys": "McNeese",
+  "arkansas": "Arkansas", "arkansas razorbacks": "Arkansas",
+  "siena": "Siena", "siena saints": "Siena",
+  // Play-in: prevent bare words from false matching
+  "lehigh": "Prairie View A&M/Lehigh", "lehigh mountain hawks": "Prairie View A&M/Lehigh",
+  "prairie view": "Prairie View A&M/Lehigh", "prairie view a&m": "Prairie View A&M/Lehigh",
+  "prairie view a&m panthers / lehigh mountain hawks": "Prairie View A&M/Lehigh",
+  "miami (oh) redhawks / smu mustangs": "Miami (Ohio)/SMU",
+  "miami oh redhawks / smu mustangs": "Miami (Ohio)/SMU",
+  "smu": "Miami (Ohio)/SMU", "smu mustangs": "Miami (Ohio)/SMU",
+  "umbc": "UMBC/Howard", "umbc retrievers": "UMBC/Howard",
+  "queens royals": "Queens (N.C.)",
+};
+
+/** Canonical form for comparing team names: "Michigan State" = "Michigan St." */
+function canonTeamName(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[.'’`]/g, "")
+    .replace(/[()]/g, " ")
+    .replace(/-/g, " ")
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b(state|saint)\b/g, "st")
+    .replace(/\bmount\b/g, "mt");
+}
+
+const FEED_ALIAS_BY_CANON = new Map(
+  Object.entries(FEED_TEAM_ALIASES).map(([k, v]) => [canonTeamName(k), v])
+);
+
+// Words that, right after a school name, mean a DIFFERENT school
+// ("Michigan" vs "Michigan St", "Texas" vs "Texas Tech") rather than a mascot.
+const SCHOOL_QUALIFIERS = new Set([
+  "st", "tech", "a&m", "am", "a&t", "southern", "northern", "eastern", "western", "central",
+  "christian", "international", "atlantic", "pacific", "gulf", "valley", "poly", "baptist",
+  "wesleyan", "city", "college", "upstate", "commonwealth", "military", "monroe", "lafayette",
+  "martin", "pine", "little", "arlington", "chicago", "marymount", "maryland",
+]);
+
+// Per-bracket lookup tables, built once per allTeams array.
+const FEED_INDEX_CACHE = new WeakMap();
+function feedTeamIndex(teams) {
+  let idx = FEED_INDEX_CACHE.get(teams);
+  if (idx) return idx;
+  const names = teams.map((t) => t.name);
+  const byCanon = new Map();
+  for (const n of names) {
+    const c = canonTeamName(n);
+    if (!byCanon.has(c)) byCanon.set(c, n);
+  }
+  // Each side of a play-in pair ("UMBC/Howard") also identifies that team,
+  // unless it is also a team of its own in this bracket.
+  const playInParts = [];
+  for (const n of names) {
+    if (!n.includes("/")) continue;
+    for (const part of canonTeamName(n).split("/")) {
+      if (part && !byCanon.has(part)) playInParts.push([part, n]);
+    }
+  }
+  idx = { names: new Set(names), byCanon, playInParts };
+  FEED_INDEX_CACHE.set(teams, idx);
+  return idx;
+}
+
+/**
+ * Match a team name from the live feed (AuctionPro) to a team in the bracket.
+ * Most specific rule first; a looser rule only runs when the stricter ones fail:
+ *   1. exact name
+ *   2. a name you assigned by hand earlier (userAliases: canonical feed name → team)
+ *   3. same name up to punctuation and "State"/"St.", "Saint"/"St."
+ *   4. one side of a play-in pair ("Howard" → "UMBC/Howard")
+ *   5. known alternate spelling (FEED_TEAM_ALIASES), if the target is in the bracket
+ *   6. team name plus extra words, e.g. a mascot ("Duke Blue Devils" → "Duke")
+ *   7. shortened team name, if exactly one team fits ("Miami" → "Miami (FL)")
+ *
+ * Returns { name, matched, how }. When nothing fits, matched is false and name
+ * is the feed's own name (seed prefix removed) — callers must not record it as
+ * a team.
+ */
+function resolveFeedTeamName(rawName, teams, userAliases) {
+  const res = (name, matched, how) => ({ name, matched, how });
+  if (rawName == null || rawName === "") return res(rawName, false, "empty");
+
+  // Strip leading seed number (AuctionPro sends "1 Duke", "16 Siena", etc.)
+  let cleaned = String(rawName).replace(/^\d+\s+/, "").trim();
+  if (!cleaned) cleaned = String(rawName).trim();
+  if (!teams || teams.length === 0) return res(cleaned, false, "no-teams");
+
+  const { names, byCanon, playInParts } = feedTeamIndex(teams);
+
+  // 1. Exact
+  if (names.has(cleaned)) return res(cleaned, true, "exact");
+
+  const canon = canonTeamName(cleaned);
+
+  // 2. Assigned by hand earlier
+  const assigned = userAliases ? userAliases[canon] : null;
+  if (assigned && names.has(assigned)) return res(assigned, true, "assigned");
+
+  // 3. Same name up to punctuation / State vs St.
+  if (byCanon.has(canon)) return res(byCanon.get(canon), true, "normalized");
+
+  // 4. One side of a play-in pair
+  const rawParts = canon.split("/");
+  for (const [part, n] of playInParts) {
+    if (rawParts.includes(part)) return res(n, true, "play-in");
+  }
+
+  // 5. Known alternate spelling — only if its target is in this bracket
+  const alias = FEED_ALIAS_BY_CANON.get(canon);
+  if (alias === "__NOMATCH__") return res(cleaned, false, "blocked");
+  if (alias && byCanon.has(canonTeamName(alias))) return res(byCanon.get(canonTeamName(alias)), true, "alias");
+
+  // `longer` = `shorter` + more words, where the next word doesn't make it a different school
+  const extends_ = (shorter, longer) => {
+    if (shorter.length < 3 || !longer.startsWith(shorter + " ")) return false;
+    const next = longer.slice(shorter.length + 1).split(" ")[0];
+    return !SCHOOL_QUALIFIERS.has(next);
+  };
+
+  // 6. Team name + extra words (mascot). Longest team name wins, so
+  //    "Michigan St Spartans" picks "Michigan St." over "Michigan".
+  let best = null;
+  for (const rawForm of rawParts.length > 1 ? [canon, ...rawParts] : [canon]) {
+    for (const [c, n] of [...byCanon, ...playInParts]) {
+      if (extends_(c, rawForm) && (!best || c.length > best.c.length)) best = { c, n };
+    }
+  }
+  if (best) return res(best.n, true, "prefix");
+
+  // 7. Shortened team name — only if exactly one team fits
+  const longerTeams = [...new Set([...byCanon].filter(([c]) => extends_(canon, c)).map(([, n]) => n))];
+  if (longerTeams.length === 1) return res(longerTeams[0], true, "short");
+
+  return res(cleaned, false, "none");
+}
+
+// ============================================================
 // HELP TOOLTIP COMPONENT
 // ============================================================
 
@@ -1789,311 +2364,27 @@ function CalcuttaDashboard() {
   const [showUpcoming, setShowUpcoming] = useState(true); // Toggle for "Coming Up" panel
   const [budgetCap, setBudgetCap] = useState(0);  // 0 = unlimited, >0 = hard cap with last-team exception
   const [ciMode, setCiMode] = useState("full"); // "full" = pot + model spread, "pot" = pot uncertainty only
+  const [unmatchedFeed, setUnmatchedFeed] = useState([]); // live-feed names that match no team: [{ key, raw, kind: "sale"|"live", price, buyer, isMine, time }]
+  const [feedAliases, setFeedAliases] = useState({});     // feed names you assigned by hand: canonical feed name → team name
+  const [potLockInput, setPotLockInput] = useState("");   // text in the "lock pot" box
   const bidRef = useRef(null);
   const searchRef = useRef(null);
   // Refs so the live message handler can read current state without stale closures
   const selectedTeamRef = useRef(null);
   const liveCurrentItemRef = useRef(null);
   const allTeamsRef = useRef([]);
-  useEffect(() => { selectedTeamRef.current = selectedTeam; }, [selectedTeam]);
-  useEffect(() => {
-    if (selectedTeam && splitTeams[selectedTeam]) {
-      setSplitPreview({ active: true, share: splitTeams[selectedTeam].share });
-    } else {
-      setSplitPreview(prev => ({ ...prev, active: false }));
-    }
-  }, [selectedTeam]);
-  useEffect(() => { liveCurrentItemRef.current = liveCurrentItem; }, [liveCurrentItem]);
-  useEffect(() => { allTeamsRef.current = allTeams; }, [allTeams]);
+  const feedAliasesRef = useRef({});
+  const pendingFeedRef = useRef([]);        // sales that arrived before the bracket was loaded
+  const feedHandlerRef = useRef(null);      // the live message handler, so queued sales can be replayed
+  const dismissedFeedRef = useRef(new Set()); // unmatched-name notices you dismissed
 
-  // ── Live Auction Feed ──
-  // Supports two communication modes:
-  //   1. BroadcastChannel (same-origin, e.g. both on localhost)
-  //   2. window.postMessage (cross-origin, AuctionPro → local file)
-  // The scraper sends: { type: "sale"|"live_item"|"ping", ... }
-  useEffect(() => {
-    let channel;
-    let pingTimeout;
-
-    /**
-     * Fuzzy-match an incoming team name (from AuctionPro) to our internal team list.
-     * Handles: "Michigan State" vs "Michigan St.", "UConn" vs "Connecticut",
-     * "St. John's" vs "St Johns", etc.
-     */
-    function resolveTeamName(rawName) {
-      if (!rawName) return rawName;
-
-      // Strip leading seed number (AuctionPro sends "1 Duke", "16 Siena", etc.)
-      let cleaned = rawName.replace(/^\d+\s+/, "").trim();
-      // If stripping produced nothing, use original
-      if (!cleaned) cleaned = rawName;
-
-      // Hardcoded aliases — checked FIRST, no team list needed
-      const ALIASES = {
-        "michigan state": "Michigan St.",
-        "michigan st": "Michigan St.",
-        "ohio state": "Ohio St.",
-        "ohio st": "Ohio St.",
-        "iowa state": "Iowa St.",
-        "iowa st": "Iowa St.",
-        "utah state": "Utah St.",
-        "utah st": "Utah St.",
-        "wright state": "Wright St.",
-        "wright st": "Wright St.",
-        "kennesaw state": "Kennesaw St.",
-        "kennesaw st": "Kennesaw St.",
-        "north dakota state": "North Dakota St.",
-        "north dakota st": "North Dakota St.",
-        "tennessee state": "Tennessee St.",
-        "tennessee st": "Tennessee St.",
-        "connecticut": "UConn",
-        "uconn huskies": "UConn",
-        "saint marys": "Saint Mary's",
-        "saint mary's": "Saint Mary's",
-        "st marys": "Saint Mary's",
-        "st johns": "St. John's",
-        "st. johns": "St. John's",
-        "st john's": "St. John's",
-        "saint johns": "St. John's",
-        "miami": "Miami (FL)",
-        "miami fl": "Miami (FL)",
-        "miami florida": "Miami (FL)",
-        "miami ohio": "Miami (Ohio)",
-        "miami oh": "Miami (Ohio)",
-        "queens": "Queens (N.C.)",
-        "queens nc": "Queens (N.C.)",
-        "texas / nc state": "Texas/NC State",
-        "texas nc state": "Texas/NC State",
-        "umbc / howard": "UMBC/Howard",
-        "umbc howard": "UMBC/Howard",
-        "prairie view a&m / lehigh": "Prairie View A&M/Lehigh",
-        "prairie view lehigh": "Prairie View A&M/Lehigh",
-        "miami ohio / smu": "Miami (Ohio)/SMU",
-        "miami oh / smu": "Miami (Ohio)/SMU",
-        "miami ohio smu": "Miami (Ohio)/SMU",
-        "cal state baptist": "Cal Baptist",
-        "california baptist": "Cal Baptist",
-        // Saint Louis variants
-        "st louis": "Saint Louis",
-        "st. louis": "Saint Louis",
-        "saint louis": "Saint Louis",
-        // Long Island University
-        "liu": "Long Island",
-        "long island university": "Long Island",
-        // Safety: prevent "Penn State" from matching "Penn"
-        "penn state": "__NOMATCH__",
-        "penn st": "__NOMATCH__",
-        // Safety: prevent bare "Texas" from matching play-in when Texas A&M/Tech intended
-        "texas am": "Texas A&M",
-        "texas a&m": "Texas A&M",
-        "texas a and m": "Texas A&M",
-        "texas tech": "Texas Tech",
-        // AuctionPro abbreviations
-        "n dakota st": "North Dakota St.", "n dakota st.": "North Dakota St.",
-        "n carolina": "North Carolina",
-        "miami oh / smu": "Miami (Ohio)/SMU", "miami (oh) / smu": "Miami (Ohio)/SMU",
-        "st clara": "Santa Clara", "st. clara": "Santa Clara",
-        // Danny's auction full names (with mascots stripped by scraper)
-        "central florida": "UCF", "central florida knights": "UCF", "ucf knights": "UCF",
-        "liu brooklyn": "Long Island", "liu brooklyn sharks": "Long Island", "liu sharks": "Long Island",
-        "howard": "UMBC/Howard", "howard bison": "UMBC/Howard",
-        "texas longhorns": "Texas/NC State", "texas / nc state": "Texas/NC State",
-        "nc state wolfpack": "Texas/NC State", "nc state": "Texas/NC State",
-        "hawaii": "Hawaii", "hawai'i": "Hawaii", "hawai'i rainbow warriors": "Hawaii",
-        "hawaii rainbow warriors": "Hawaii",
-        "pennsylvania": "Penn", "pennsylvania quakers": "Penn",
-        "mcneese state": "McNeese", "mcneese state cowboys": "McNeese", "mcneese cowboys": "McNeese",
-        "arkansas": "Arkansas", "arkansas razorbacks": "Arkansas",
-        "siena": "Siena", "siena saints": "Siena",
-        // Play-in: prevent bare words from false matching
-        "lehigh": "Prairie View A&M/Lehigh", "lehigh mountain hawks": "Prairie View A&M/Lehigh",
-        "prairie view": "Prairie View A&M/Lehigh", "prairie view a&m": "Prairie View A&M/Lehigh",
-        "prairie view a&m panthers / lehigh mountain hawks": "Prairie View A&M/Lehigh",
-        "miami (oh) redhawks / smu mustangs": "Miami (Ohio)/SMU",
-        "miami oh redhawks / smu mustangs": "Miami (Ohio)/SMU",
-        "smu": "Miami (Ohio)/SMU", "smu mustangs": "Miami (Ohio)/SMU",
-        "umbc": "UMBC/Howard", "umbc retrievers": "UMBC/Howard",
-        "queens royals": "Queens (N.C.)",
-      };
-
-      const rawLower = cleaned.toLowerCase().replace(/\./g, "").replace(/'/g, "").replace(/\s+/g, " ").trim();
-      if (ALIASES[rawLower] && ALIASES[rawLower] !== "__NOMATCH__") {
-        console.log("[Calcutta] Alias match:", rawName, "→", ALIASES[rawLower]);
-        return ALIASES[rawLower];
-      }
-      if (ALIASES[rawLower] === "__NOMATCH__") {
-        console.warn("[Calcutta] Blocked match:", rawName, "— not in this tournament");
-        return cleaned;
-      }
-
-      const teams = allTeamsRef.current || [];
-      const names = teams.map(t => t.name);
-
-      // Exact match
-      if (names.includes(cleaned)) return cleaned;
-
-      if (teams.length === 0) {
-        console.warn("[Calcutta] No teams loaded yet, passing through:", rawName);
-        return rawName;
-      }
-
-      // Normalize for comparison
-      function norm(s) {
-        return s.toLowerCase().replace(/\./g, "").replace(/'/g, "").replace(/\(|\)/g, "").replace(/\s+/g, " ").trim();
-      }
-      const rawNorm = norm(cleaned);
-
-      // Normalized exact match
-      for (const n of names) {
-        if (norm(n) === rawNorm) { console.log("[Calcutta] Norm match:", rawName, "→", n); return n; }
-      }
-
-      // Contains match
-      for (const n of names) {
-        const nn = norm(n);
-        if (nn.length > 3 && rawNorm.length > 3 && (nn.includes(rawNorm) || rawNorm.includes(nn))) {
-          console.log("[Calcutta] Contains match:", rawName, "→", n);
-          return n;
-        }
-      }
-
-      // Play-in combo check
-      for (const n of names) {
-        if (n.includes("/")) {
-          const parts = n.split("/").map(p => norm(p.trim()));
-          for (const p of parts) {
-            if (p === rawNorm || (p.length > 3 && (p.includes(rawNorm) || rawNorm.includes(p)))) {
-              console.log("[Calcutta] Play-in match:", rawName, "→", n);
-              return n;
-            }
-          }
-        }
-      }
-
-      console.warn("[Calcutta] ❌ Could not match team name:", rawName, "(cleaned:", cleaned, ")");
-      return cleaned;
-    }
-
-    function handleMessage(msg) {
-      if (!msg || !msg.type) return;
-
-      // Resolve team name on every message
-      if (msg.team) msg.team = resolveTeamName(msg.team);
-
-      setLiveConnected(true);
-      clearTimeout(pingTimeout);
-      pingTimeout = setTimeout(() => setLiveConnected(false), 15000);
-
-      if (msg.type === "ping") return;
-
-      if (msg.type === "live_item") {
-        setLiveCurrentItem(msg.team || null);
-        setLiveBid(0);
-        setLiveBidIsMine(false);
-        // Only auto-follow if user is viewing the previous live team or nothing
-        const viewing = selectedTeamRef.current;
-        const wasLive = liveCurrentItemRef.current;
-        if (msg.team && (!viewing || viewing === wasLive)) {
-          setSelectedTeam(msg.team);
-          setCurrentBid("");
-        }
-        return;
-      }
-
-      if (msg.type === "live_bid") {
-        const bidAmt = parseFloat(msg.amount) || 0;
-        setLiveBid(bidAmt);
-        setLiveBidIsMine(!!msg.isMine);
-        if (msg.team) setLiveCurrentItem(msg.team);
-        // Only update bid input if user is viewing the live team
-        if (bidAmt > 0 && selectedTeamRef.current === (msg.team || liveCurrentItemRef.current)) {
-          setCurrentBid(String(bidAmt));
-        }
-        return;
-      }
-
-      if (msg.type === "sale" && msg.team && msg.price > 0) {
-        setLiveSaleLog((prev) => [...prev, { ...msg, time: new Date().toLocaleTimeString() }].slice(-50));
-        setSold((prevSold) => {
-          if (prevSold[msg.team] === msg.price) return prevSold;
-          return { ...prevSold, [msg.team]: msg.price };
-        });
-        if (msg.isMine) {
-          setMyTeams((prev) => {
-            if (prev[msg.team]) return prev;
-            return { ...prev, [msg.team]: msg.price };
-          });
-        }
-        // Track per-bidder spending from individual sales
-        if (msg.buyer) {
-          setBidderTotals((prev) => {
-            const key = msg.buyer.toLowerCase().trim();
-            const existing = prev[key] || { name: msg.buyer, spent: 0, teams: 0, teamList: [] };
-            // Avoid double-counting same team
-            if (existing.teamList.some(t => t.name === msg.team)) return prev;
-            return {
-              ...prev,
-              [key]: {
-                ...existing,
-                name: msg.buyer,
-                spent: existing.spent + msg.price,
-                teams: existing.teams + 1,
-                teamList: [...existing.teamList, { name: msg.team, price: msg.price }],
-              },
-            };
-          });
-        }
-        // Only jump to sold team if user was watching it or the live team
-        const viewing = selectedTeamRef.current;
-        const wasLive = liveCurrentItemRef.current;
-        if (!viewing || viewing === msg.team || viewing === wasLive) {
-          setSelectedTeam(msg.team);
-          setCurrentBid(String(msg.price));
-        }
-      }
-
-      if (msg.type === "bidder_totals" && msg.bidders) {
-        console.log("[Calcutta] Received bidder_totals:", Object.keys(msg.bidders).length, "bidders");
-        // Mark the user's own bidder entry if scraper provides myId
-        if (msg.myId) {
-          for (const [id, b] of Object.entries(msg.bidders)) {
-            if (String(id) === String(msg.myId)) b.isMe = true;
-          }
-        }
-        setBidderTotals(msg.bidders);
-      }
-
-      if (msg.type === "upcoming" && msg.teams) {
-        setUpcomingQueue(msg.teams);
-      }
-    }
-
-    // Mode 1: BroadcastChannel (same-origin)
-    try {
-      channel = new BroadcastChannel("calcutta-live");
-      channel.onmessage = (event) => handleMessage(event.data);
-    } catch (e) {}
-
-    // Mode 2: window.postMessage (cross-origin — used by AuctionPro scraper)
-    function onPostMessage(event) {
-      // Accept from any origin (scraper runs on auctionpro.co)
-      if (event.data && event.data._calcutta) {
-        handleMessage(event.data);
-      }
-    }
-    window.addEventListener("message", onPostMessage);
-
-    // Announce to opener (if scraper opened us via window.open)
-    if (window.opener) {
-      try { window.opener.postMessage({ type: "calcutta-dashboard-ready" }, "*"); } catch(e) {}
-    }
-
-    return () => {
-      if (channel) channel.close();
-      clearTimeout(pingTimeout);
-      window.removeEventListener("message", onPostMessage);
-    };
-  }, []);
+  // Historical seed data parsed from CSV (needed by allTeams, suggestions + display).
+  // seedHistory and allTeams are declared here, ABOVE the effects and memos that
+  // read them. Declared lower down they were read while still undefined: the
+  // live-feed matcher never saw the team list and the Returning badge never fired.
+  const seedHistory = useMemo(() => {
+    return parseHistoryCSV(historyCSV);
+  }, [historyCSV]);
 
   // Derived data
   const allTeams = useMemo(() => {
@@ -2153,9 +2444,253 @@ function CalcuttaDashboard() {
     return teams.sort((a, b) => a.seed - b.seed || a.name.localeCompare(b.name));
   }, [bracket, seedHistory]);
 
-  const payouts = useMemo(() => bracket?.payouts || DEFAULT_PAYOUTS, [bracket]);
+  useEffect(() => { selectedTeamRef.current = selectedTeam; }, [selectedTeam]);
+  useEffect(() => {
+    if (selectedTeam && splitTeams[selectedTeam]) {
+      setSplitPreview({ active: true, share: splitTeams[selectedTeam].share });
+    } else {
+      setSplitPreview(prev => ({ ...prev, active: false }));
+    }
+  }, [selectedTeam]);
+  useEffect(() => { liveCurrentItemRef.current = liveCurrentItem; }, [liveCurrentItem]);
+  useEffect(() => { allTeamsRef.current = allTeams; }, [allTeams]);
+  useEffect(() => { feedAliasesRef.current = feedAliases; }, [feedAliases]);
+
+  // Replay sales the feed sent before the bracket was loaded (the scraper only sends each sale once)
+  useEffect(() => {
+    if (allTeams.length === 0 || pendingFeedRef.current.length === 0) return;
+    const queued = pendingFeedRef.current;
+    pendingFeedRef.current = [];
+    if (feedHandlerRef.current) queued.forEach((m) => feedHandlerRef.current(m));
+  }, [allTeams]);
+
+  /**
+   * Record a sale that came from the live feed. `team` must be a bracket team name.
+   * Uses only setters and refs, so it is safe to call from the feed handler's closure.
+   */
+  function applyFeedSale(team, price, buyer, isMine, follow) {
+    setLiveSaleLog((prev) => [...prev, { type: "sale", team, price, buyer, isMine, time: new Date().toLocaleTimeString() }].slice(-50));
+    setSold((prevSold) => {
+      if (prevSold[team] === price) return prevSold;
+      return { ...prevSold, [team]: price };
+    });
+    if (isMine) {
+      setMyTeams((prev) => {
+        if (prev[team]) return prev;
+        return { ...prev, [team]: price };
+      });
+    }
+    // Track per-bidder spending from individual sales
+    if (buyer) {
+      setBidderTotals((prev) => {
+        const key = buyer.toLowerCase().trim();
+        const existing = prev[key] || { name: buyer, spent: 0, teams: 0, teamList: [] };
+        // Avoid double-counting same team
+        if (existing.teamList.some(t => t.name === team)) return prev;
+        return {
+          ...prev,
+          [key]: {
+            ...existing,
+            name: buyer,
+            spent: existing.spent + price,
+            teams: existing.teams + 1,
+            teamList: [...existing.teamList, { name: team, price }],
+          },
+        };
+      });
+    }
+    if (follow) {
+      // Only jump to sold team if user was watching it or the live team
+      const viewing = selectedTeamRef.current;
+      const wasLive = liveCurrentItemRef.current;
+      if (!viewing || viewing === team || viewing === wasLive) {
+        setSelectedTeam(team);
+        setCurrentBid(String(price));
+      }
+    }
+  }
+
+  /** You picked the team a mismatched feed name belongs to: remember it and apply it. */
+  function assignFeedName(entry, teamName) {
+    if (!teamName) return;
+    const newAliases = { ...feedAliases, [entry.key]: teamName };
+    feedAliasesRef.current = newAliases;
+    setFeedAliases(newAliases);
+    setUnmatchedFeed((prev) => prev.filter((u) => u.key !== entry.key));
+    if (entry.kind === "sale") {
+      applyFeedSale(teamName, entry.price, entry.buyer, entry.isMine, false);
+    } else {
+      setLiveCurrentItem(teamName);
+      setSelectedTeam(teamName);
+    }
+  }
+
+  function dismissFeedName(entry) {
+    dismissedFeedRef.current.add(entry.key + "|" + entry.kind + "|" + (entry.price != null ? entry.price : ""));
+    setUnmatchedFeed((prev) => prev.filter((u) => u.key !== entry.key));
+  }
+
+  // ── Live Auction Feed ──
+  // Supports two communication modes:
+  //   1. BroadcastChannel (same-origin, e.g. both on localhost)
+  //   2. window.postMessage (cross-origin, AuctionPro → local file)
+  // The scraper sends: { type: "sale"|"live_item"|"ping", ... }
+  useEffect(() => {
+    let channel;
+    let pingTimeout;
+
+    function resolveTeam(raw) {
+      return resolveFeedTeamName(raw, allTeamsRef.current, feedAliasesRef.current);
+    }
+
+    // A feed name that matches no team: show it on screen so it can be assigned by hand.
+    function noteUnmatched(kind, raw, extra) {
+      const key = canonTeamName(String(raw).replace(/^\d+\s+/, ""));
+      const price = extra && extra.price != null ? extra.price : null;
+      if (dismissedFeedRef.current.has(key + "|" + kind + "|" + (price != null ? price : ""))) return;
+      setUnmatchedFeed((prev) => {
+        const entry = { key, raw: String(raw), kind, time: new Date().toLocaleTimeString(), ...(extra || {}) };
+        const i = prev.findIndex((u) => u.key === key);
+        if (i < 0) {
+          console.warn("[Calcutta] ❌ No team matches live-feed name:", raw);
+          return [...prev, entry].slice(-20);
+        }
+        if (prev[i].kind === "sale" && kind !== "sale") return prev;            // a sale outranks a "now up" notice
+        if (prev[i].kind === kind && prev[i].price === entry.price) return prev; // nothing new
+        const next = [...prev];
+        next[i] = entry;
+        return next;
+      });
+    }
+
+    function handleMessage(msg) {
+      if (!msg || !msg.type) return;
+
+      setLiveConnected(true);
+      clearTimeout(pingTimeout);
+      pingTimeout = setTimeout(() => setLiveConnected(false), 15000);
+
+      if (msg.type === "ping") return;
+
+      // No bracket loaded yet (page still starting, or setup screen). The scraper
+      // sends each sale only once, so hold sales and replay them when teams exist;
+      // everything else is re-sent every few seconds.
+      if ((allTeamsRef.current || []).length === 0) {
+        if (msg.type === "sale" && pendingFeedRef.current.length < 500) pendingFeedRef.current.push(msg);
+        return;
+      }
+
+      // Match the feed's team name to a team in the bracket
+      let team = null, matched = false;
+      if (msg.team) {
+        const r = resolveTeam(msg.team);
+        team = r.name;
+        matched = r.matched;
+        if (matched && r.how !== "exact") console.log("[Calcutta] Matched feed name", msg.team, "→", team, "(" + r.how + ")");
+      }
+
+      if (msg.type === "live_item") {
+        setLiveBid(0);
+        setLiveBidIsMine(false);
+        if (msg.team && !matched) {
+          setLiveCurrentItem(null);
+          noteUnmatched("live", msg.team);
+          return;
+        }
+        setLiveCurrentItem(team || null);
+        // Only auto-follow if user is viewing the previous live team or nothing
+        const viewing = selectedTeamRef.current;
+        const wasLive = liveCurrentItemRef.current;
+        if (team && (!viewing || viewing === wasLive)) {
+          setSelectedTeam(team);
+          setCurrentBid("");
+        }
+        return;
+      }
+
+      if (msg.type === "live_bid") {
+        if (msg.team && !matched) {
+          noteUnmatched("live", msg.team);
+          return;
+        }
+        const bidAmt = parseFloat(msg.amount) || 0;
+        setLiveBid(bidAmt);
+        setLiveBidIsMine(!!msg.isMine);
+        if (team) setLiveCurrentItem(team);
+        // Only update bid input if user is viewing the live team
+        if (bidAmt > 0 && selectedTeamRef.current === (team || liveCurrentItemRef.current)) {
+          setCurrentBid(String(bidAmt));
+        }
+        return;
+      }
+
+      if (msg.type === "sale" && msg.team && msg.price > 0) {
+        if (!matched) {
+          // Never record a sale under a name that isn't a team: the money would
+          // count toward the pot while the real team still shows as unsold.
+          noteUnmatched("sale", msg.team, { price: msg.price, buyer: msg.buyer || null, isMine: !!msg.isMine });
+          return;
+        }
+        applyFeedSale(team, msg.price, msg.buyer, !!msg.isMine, true);
+      }
+
+      if (msg.type === "bidder_totals" && msg.bidders) {
+        // Use bracket team names in each bidder's list so lookups by team work
+        const bidders = {};
+        for (const [id, b] of Object.entries(msg.bidders)) {
+          const teamList = (b.teamList || []).map((t) => {
+            const r = resolveTeam(t.name);
+            return r.matched ? { ...t, name: r.name } : t;
+          });
+          bidders[id] = { ...b, teamList };
+          // Mark the user's own bidder entry if scraper provides myId
+          if (msg.myId && String(id) === String(msg.myId)) bidders[id].isMe = true;
+        }
+        setBidderTotals(bidders);
+      }
+
+      if (msg.type === "upcoming" && msg.teams) {
+        setUpcomingQueue(msg.teams.map((t) => {
+          const r = resolveTeam(t.name);
+          return r.matched ? { ...t, name: r.name } : t;
+        }));
+      }
+    }
+    feedHandlerRef.current = handleMessage;
+
+    // Mode 1: BroadcastChannel (same-origin)
+    try {
+      channel = new BroadcastChannel("calcutta-live");
+      channel.onmessage = (event) => handleMessage(event.data);
+    } catch (e) {}
+
+    // Mode 2: window.postMessage (cross-origin — used by AuctionPro scraper)
+    function onPostMessage(event) {
+      // Accept from any origin (scraper runs on auctionpro.co)
+      if (event.data && event.data._calcutta) {
+        handleMessage(event.data);
+      }
+    }
+    window.addEventListener("message", onPostMessage);
+
+    // Announce to opener (if scraper opened us via window.open)
+    if (window.opener) {
+      try { window.opener.postMessage({ type: "calcutta-dashboard-ready" }, "*"); } catch(e) {}
+    }
+
+    return () => {
+      if (channel) channel.close();
+      clearTimeout(pingTimeout);
+      window.removeEventListener("message", onPostMessage);
+    };
+  }, []);
+
   const bonuses = useMemo(() => bracket?.bonuses || DEFAULT_BONUSES, [bracket]);
-  const basePot = useMemo(() => potOverride || bracket?.pot_size || DEFAULT_POT_SIZE, [potOverride, bracket]);
+  // Payouts in per-winner fractions, whichever convention the config was written in
+  const payoutInfo = useMemo(() => normalizePayouts(bracket?.payouts || DEFAULT_PAYOUTS, bonuses), [bracket, bonuses]);
+  const payouts = payoutInfo.payouts;
+  // Starting estimate of the pot (from config). A locked pot (potOverride) replaces the projection below.
+  const basePot = useMemo(() => bracket?.pot_size || DEFAULT_POT_SIZE, [bracket]);
 
   // Projected pot — Bayesian estimation
   // Compute EV shares first (pot-independent ratios for Bayesian observations)
@@ -2181,8 +2716,13 @@ function CalcuttaDashboard() {
   }, [allTeams, basePot, payouts, bonuses, blowoutProbs]);
 
   const potEstimate = useMemo(() => {
+    if (potOverride > 0) {
+      // Pot locked by hand: use it as-is (it still can't be less than what's been collected)
+      const locked = Math.max(potOverride, actualPotSoFar);
+      return { mean: locked, std: 0, ciLow: locked, ciHigh: locked, shareSold: null, locked: true };
+    }
     return bayesianPotUpdate(basePot, sold, allTeams, evShares);
-  }, [basePot, sold, allTeams, evShares]);
+  }, [potOverride, actualPotSoFar, basePot, sold, allTeams, evShares]);
   const projectedPot = potEstimate.mean;
 
   // Compute all EVs
@@ -2202,11 +2742,6 @@ function CalcuttaDashboard() {
     if (allTeams.length < 4) return null;
     return simulateTournament(allTeams, MC_SIMS);
   }, [allTeams]);
-
-  // Historical seed data parsed from CSV (needed by suggestions + display)
-  const seedHistory = useMemo(() => {
-    return parseHistoryCSV(historyCSV);
-  }, [historyCSV]);
 
   // Selected team result
   const selectedResult = selectedTeam ? results[selectedTeam] : null;
@@ -2240,6 +2775,8 @@ function CalcuttaDashboard() {
           if (state.currentBid) setCurrentBid(state.currentBid);
           if (state.tournamentResults) setTournamentResults(state.tournamentResults);
           if (state.showPrevPortfolio !== undefined) setShowPrevPortfolio(state.showPrevPortfolio);
+          if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
+          if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
         }
         // Auto-load embedded previous portfolio (if not already loaded from saved state)
         if (!saved?.value || !JSON.parse(saved.value).prevPortfolio) {
@@ -2279,6 +2816,8 @@ function CalcuttaDashboard() {
         currentBid: overrides.currentBid !== undefined ? overrides.currentBid : currentBid,
         tournamentResults: overrides.tournamentResults !== undefined ? overrides.tournamentResults : tournamentResults,
         showPrevPortfolio: overrides.showPrevPortfolio !== undefined ? overrides.showPrevPortfolio : showPrevPortfolio,
+        feedAliases: overrides.feedAliases !== undefined ? overrides.feedAliases : feedAliases,
+        unmatchedFeed: overrides.unmatchedFeed !== undefined ? overrides.unmatchedFeed : unmatchedFeed,
       };
       try {
         await (window.storage ? window.storage.set(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve());
@@ -2287,13 +2826,13 @@ function CalcuttaDashboard() {
         console.error("Failed to save state:", e);
       }
     },
-    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio]
+    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed]
   );
 
   // Auto-save on changes
   useEffect(() => {
     if (!loading && bracket) saveState();
-  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, loading]);
+  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, loading]);
 
   // ============================================================
   // HANDLERS
@@ -2303,12 +2842,16 @@ function CalcuttaDashboard() {
     try {
       const data = JSON.parse(jsonInput);
       if (!data.regions) throw new Error("Missing 'regions' in JSON");
+      // Payouts may be per-winner fractions or per-round shares; refuse only what can't be either
+      const payoutCheck = normalizePayouts(data.payouts || DEFAULT_PAYOUTS, data.bonuses || DEFAULT_BONUSES);
+      if (payoutCheck.mode === "invalid") throw new Error(payoutCheck.error);
       setBracket(data);
       setSold({});
       setMyTeams({});
       setPotOverride(null);
+      setUnmatchedFeed([]);
       setJsonError("");
-      saveState({ bracket: data, sold: {}, myTeams: {}, potOverride: null, historyCSV });
+      saveState({ bracket: data, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV });
     } catch (e) {
       setJsonError(e.message);
     }
@@ -2319,6 +2862,7 @@ function CalcuttaDashboard() {
     setSold({ ...SAMPLE_SOLD });
     setMyTeams({ ...SAMPLE_MY_TEAMS });
     setPotOverride(null);
+    setUnmatchedFeed([]);
     setBudget(400);
     setSelectedTeam("Mississippi St");
     setCurrentBid("15");
@@ -2330,6 +2874,7 @@ function CalcuttaDashboard() {
       sold: { ...SAMPLE_SOLD },
       myTeams: { ...SAMPLE_MY_TEAMS },
       potOverride: null,
+      unmatchedFeed: [],
       budget: 400,
       historyCSV: SAMPLE_HISTORY_CSV,
     });
@@ -2371,18 +2916,24 @@ function CalcuttaDashboard() {
       const cfg = configRows[0];
 
       const potSize = parseFloat(cfg.pot_size) || 5000;
-      const payouts = {
-        "R64": parseFloat(cfg.payout_r64) || DEFAULT_PAYOUTS.R64,
-        "R32": parseFloat(cfg.payout_r32) || DEFAULT_PAYOUTS.R32,
-        "Sweet 16": parseFloat(cfg.payout_s16) || DEFAULT_PAYOUTS["Sweet 16"],
-        "Elite 8": parseFloat(cfg.payout_e8) || DEFAULT_PAYOUTS["Elite 8"],
-        "Final Four": parseFloat(cfg.payout_f4) || DEFAULT_PAYOUTS["Final Four"],
-        "Championship": parseFloat(cfg.payout_champ) || DEFAULT_PAYOUTS.Championship,
+      // Payout columns are stored as written (per-winner fractions or per-round
+      // shares — normalizePayouts works out which). A blank cell is 0 for that
+      // round; the built-in defaults apply only if every payout column is blank.
+      const payoutCols = {
+        "R64": cfg.payout_r64, "R32": cfg.payout_r32, "Sweet 16": cfg.payout_s16,
+        "Elite 8": cfg.payout_e8, "Final Four": cfg.payout_f4, "Championship": cfg.payout_champ,
       };
+      const anyPayout = Object.values(payoutCols).some((v) => Number.isFinite(parseFloat(v)));
+      const payouts = {};
+      for (const rn of ROUND_NAMES) {
+        payouts[rn] = anyPayout ? (parseFloat(payoutCols[rn]) || 0) : DEFAULT_PAYOUTS[rn];
+      }
       const bonuses = {};
       if (cfg.bonus_womens_champ) bonuses.womens_champ = parseFloat(cfg.bonus_womens_champ);
       if (cfg.bonus_biggest_blowout) bonuses.biggest_blowout = parseFloat(cfg.bonus_biggest_blowout);
       if (cfg.bonus_heartbreaker) bonuses.heartbreaker = parseFloat(cfg.bonus_heartbreaker);
+      const payoutCheck = normalizePayouts(payouts, bonuses);
+      if (payoutCheck.mode === "invalid") throw new Error(payoutCheck.error);
 
       // Parse teams
       if (!csvTeams) throw new Error("Please upload teams.csv");
@@ -2419,8 +2970,13 @@ function CalcuttaDashboard() {
           team.kenpom_probs = kp.map((v) => parseFloat(v) || 0);
         }
 
-        // Women's
+        // Women's tournament: either a win probability, or American odds. Odds are
+        // converted to de-vigged probabilities when the team list is built.
         if (row.womens_win_prob) team.womens_win_prob = parseFloat(row.womens_win_prob);
+        if (row.womens_vegas_odds) {
+          const womensOdds = parseFloat(row.womens_vegas_odds);
+          if (Number.isFinite(womensOdds) && womensOdds !== 0) team.womens_vegas_odds = womensOdds;
+        }
 
         // Per-source values for disagreement flagging
         if (row.torvik_rating) team.torvik_rating = parseFloat(row.torvik_rating);
@@ -2451,8 +3007,9 @@ function CalcuttaDashboard() {
       setSold({});
       setMyTeams({});
       setPotOverride(null);
+      setUnmatchedFeed([]);
       setJsonError("");
-      saveState({ bracket: bracketData, sold: {}, myTeams: {}, potOverride: null, historyCSV: csvHistory || "" });
+      saveState({ bracket: bracketData, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV: csvHistory || "" });
     } catch (e) {
       setJsonError("CSV Error: " + e.message);
     }
@@ -2623,7 +3180,9 @@ function CalcuttaDashboard() {
     setSearchFilter("");
     setSelectedTeam(null);
     setActiveTab("analysis");
-    saveState({ sold: {}, myTeams: {}, splitTeams: {}, budget: 0, stealAlerts: [], bidderTotals: {}, searchFilter: "", selectedTeam: null, activeTab: "analysis", currentBid: "" });
+    setUnmatchedFeed([]);
+    dismissedFeedRef.current = new Set();
+    saveState({ sold: {}, myTeams: {}, splitTeams: {}, budget: 0, stealAlerts: [], bidderTotals: {}, searchFilter: "", selectedTeam: null, activeTab: "analysis", currentBid: "", unmatchedFeed: [] });
   }
 
   // ============================================================
@@ -2848,6 +3407,8 @@ function CalcuttaDashboard() {
       activeTab,
       currentBid,
       showPrevPortfolio,
+      feedAliases,
+      unmatchedFeed,
     };
     const json = JSON.stringify(state, null, 2);
     const blob = new Blob([json], { type: "application/json" });
@@ -2883,6 +3444,8 @@ function CalcuttaDashboard() {
         if (state.activeTab) setActiveTab(state.activeTab);
         if (state.currentBid !== undefined) setCurrentBid(state.currentBid);
         if (state.showPrevPortfolio !== undefined) setShowPrevPortfolio(state.showPrevPortfolio);
+        if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
+        if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
         // Save to storage
         saveState(state);
         console.log("[Calcutta] Imported state from", state._exported || "unknown date");
@@ -2952,41 +3515,15 @@ function CalcuttaDashboard() {
     };
   }, [myTeams, splitTeams, results, allTeams, prevPortfolio, showPrevPortfolio]);
 
-  // Monte Carlo portfolio distribution (bracket-aware)
+  // Monte Carlo portfolio distribution (bracket-aware).
+  // Entries come from buildPortfolioEntries, which scales both cost and payout by
+  // the share owned and uses each previous auction's own pot and payout rules.
   const portfolioDist = useMemo(() => {
-    const entries = [
-      ...Object.entries(myTeams).map(([name, price]) => ({ name, price, share: 1.0 })),
-      ...Object.entries(splitTeams).map(([name, info]) => ({ name, price: info.price * info.share, share: info.share })),
-    ];
-    // Add previous portfolio teams for combined P(profit) and distribution
-    if (showPrevPortfolio && prevPortfolio.length > 0) {
-      for (const p of prevPortfolio) {
-        // Build payout table from this auction's per-winner fractions
-        let prevPayoutTable = null;
-        if (p.payouts && p.potSize) {
-          const ROUND_KEYS = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
-          prevPayoutTable = [0]; // 0 wins = $0
-          let cum = 0;
-          for (let i = 0; i < 6; i++) {
-            cum += p.potSize * (p.payouts[ROUND_KEYS[i]] || 0);
-            prevPayoutTable.push(cum);
-          }
-        }
-        // Check if already in entries (doubling down)
-        const existing = entries.find(e => e.name === p.team);
-        if (existing) {
-          existing.price += p.pricePaid * (p.share || 1);
-          // Can't cleanly merge payout tables for doubles — use default
-        } else {
-          entries.push({
-            name: p.team,
-            price: p.pricePaid * (p.share || 1),
-            share: p.share || 1,
-            prevPayoutTable,
-          });
-        }
-      }
-    }
+    const entries = buildPortfolioEntries({
+      myTeams, splitTeams,
+      prevPortfolio: showPrevPortfolio ? prevPortfolio : [],
+      pot: projectedPot, payouts,
+    });
     if (entries.length === 0 || !simMatrix) return null;
     return computePortfolioDistribution(entries, simMatrix, projectedPot, payouts, bonuses);
   }, [myTeams, splitTeams, simMatrix, projectedPot, payouts, bonuses, prevPortfolio, showPrevPortfolio]);
@@ -2994,19 +3531,7 @@ function CalcuttaDashboard() {
   // Monte Carlo for previous portfolio ONLY (Jay's auction stats)
   const prevPortfolioDist = useMemo(() => {
     if (!showPrevPortfolio || prevPortfolio.length === 0 || !simMatrix) return null;
-    const entries = [];
-    for (const p of prevPortfolio) {
-      let prevPayoutTable = null;
-      if (p.payouts && p.potSize) {
-        const RK = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
-        prevPayoutTable = [0];
-        let cum = 0;
-        for (let i = 0; i < 6; i++) { cum += p.potSize * (p.payouts[RK[i]] || 0); prevPayoutTable.push(cum); }
-      }
-      const existing = entries.find(e => e.name === p.team);
-      if (existing) { existing.price += p.pricePaid * (p.share || 1); }
-      else { entries.push({ name: p.team, price: p.pricePaid * (p.share || 1), share: p.share || 1, prevPayoutTable }); }
-    }
+    const entries = buildPortfolioEntries({ prevPortfolio, pot: projectedPot, payouts });
     if (entries.length === 0) return null;
     return computePortfolioDistribution(entries, simMatrix, projectedPot, payouts, bonuses);
   }, [simMatrix, projectedPot, payouts, bonuses, prevPortfolio, showPrevPortfolio]);
@@ -3014,10 +3539,7 @@ function CalcuttaDashboard() {
   // Monte Carlo for current auction ONLY (when prev is toggled, portfolioDist is combined)
   const currentOnlyDist = useMemo(() => {
     if (!showPrevPortfolio || prevPortfolio.length === 0) return null; // Not needed — portfolioDist is already current-only
-    const entries = [
-      ...Object.entries(myTeams).map(([name, price]) => ({ name, price, share: 1.0 })),
-      ...Object.entries(splitTeams).map(([name, info]) => ({ name, price: info.price * info.share, share: info.share })),
-    ];
+    const entries = buildPortfolioEntries({ myTeams, splitTeams, pot: projectedPot, payouts });
     if (entries.length === 0 || !simMatrix) return null;
     return computePortfolioDistribution(entries, simMatrix, projectedPot, payouts, bonuses);
   }, [myTeams, splitTeams, simMatrix, projectedPot, payouts, bonuses, showPrevPortfolio, prevPortfolio]);
@@ -3025,25 +3547,11 @@ function CalcuttaDashboard() {
   // Whatif impact: when selecting an unsold team with a bid entered
   const whatifImpact = useMemo(() => {
     if (!selectedTeam || !bidNum || bidNum <= 0) return null;
-    // Build entry objects with per-auction payout tables
-    const entries = [
-      ...Object.entries(myTeams).map(([name, price]) => ({ name, price })),
-      ...Object.entries(splitTeams).map(([name, info]) => ({ name, price: info.price * info.share })),
-    ];
-    if (showPrevPortfolio && prevPortfolio.length > 0) {
-      for (const p of prevPortfolio) {
-        let prevPayoutTable = null;
-        if (p.payouts && p.potSize) {
-          const RK = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
-          prevPayoutTable = [0];
-          let cum = 0;
-          for (let i = 0; i < 6; i++) { cum += p.potSize * (p.payouts[RK[i]] || 0); prevPayoutTable.push(cum); }
-        }
-        const existing = entries.find(e => e.name === p.team);
-        if (existing) { existing.price += p.pricePaid * (p.share || 1); }
-        else { entries.push({ name: p.team, price: p.pricePaid * (p.share || 1), prevPayoutTable }); }
-      }
-    }
+    const entries = buildPortfolioEntries({
+      myTeams, splitTeams,
+      prevPortfolio: showPrevPortfolio ? prevPortfolio : [],
+      pot: projectedPot, payouts,
+    });
     if (entries.length === 0) return null;
     // Only skip if owned in CURRENT auction. Prev portfolio = doubling down, show the impact.
     if (myTeams[selectedTeam] || splitTeams[selectedTeam]) return null;
@@ -3539,7 +4047,8 @@ function CalcuttaDashboard() {
                 <div style={styles.csvUploadLabel}>
                   <strong>config.csv</strong> <span style={{ color: "#ef4444" }}>required</span>
                   <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
-                    1 row: pot_size, payout_r64 through payout_champ, bonus_womens_champ, bonus_biggest_blowout, bonus_heartbreaker
+                    1 row: pot_size, payout_r64 through payout_champ, bonus_womens_champ, bonus_biggest_blowout, bonus_heartbreaker.
+                    Payouts can be the share paid to each winning team (R64 0.0075) or to the whole round (R64 0.24) — either is detected.
                   </div>
                 </div>
                 <label style={styles.csvFileLabel}>
@@ -3582,7 +4091,7 @@ function CalcuttaDashboard() {
                 style={styles.jsonTextarea}
                 value={jsonInput}
                 onChange={(e) => setJsonInput(e.target.value)}
-                placeholder={`{\n  "pot_size": 5000,\n  "payouts": { "R64": 0.025, ... },\n  "regions": {\n    "South": [\n      { "name": "Houston", "seed": 1, "rating": 29.5, "vegas_odds": 500,\n        "kenpom_probs": [0.99, 0.89, 0.72, 0.56, 0.38, 0.23],\n        "adj_o": 118.5, "adj_d": 89.0, "adj_o_rank": 13, "adj_d_rank": 7,\n        "adj_t": 66.2, "luck": 0.018 },\n      ...\n    ]\n  }\n}`}
+                placeholder={`{\n  "pot_size": 5000,\n  "payouts": { "R64": 0.0075, "R32": 0.0134, "Sweet 16": 0.0225,\n               "Elite 8": 0.035, "Final Four": 0.0525, "Championship": 0.07 },\n  "regions": {\n    "South": [\n      { "name": "Houston", "seed": 1, "rating": 29.5, "vegas_odds": 500,\n        "kenpom_probs": [0.99, 0.89, 0.72, 0.56, 0.38, 0.23],\n        "adj_o": 118.5, "adj_d": 89.0, "adj_o_rank": 13, "adj_d_rank": 7,\n        "adj_t": 66.2, "luck": 0.018 },\n      ...\n    ]\n  }\n}`}
                 spellCheck={false}
               />
               <p style={{ ...styles.setupSubtitle, marginTop: 16, marginBottom: 6, fontSize: 13 }}>
@@ -3783,6 +4292,47 @@ function CalcuttaDashboard() {
           <button style={{ ...styles.smallBtn, ...styles.dangerBtn }} onClick={() => { setBracket(null); setJsonInput(""); }} title="Change bracket">New Bracket</button>
         </div>
       </div>
+
+      {/* Payout config problem */}
+      {payoutInfo.mode === "invalid" && (
+        <div style={{ padding: "6px 16px", background: "#450a0a", borderBottom: "1px solid #ef4444", color: "#fecaca", fontSize: 12 }}>
+          ⚠️ <strong>Payout config problem</strong> — {payoutInfo.error} EVs and max bids are not reliable until this is fixed.
+        </div>
+      )}
+      {payoutInfo.warning && (
+        <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f97316", color: "#fed7aa", fontSize: 12 }}>
+          ⚠️ <strong>Check your payouts</strong> — {payoutInfo.warning}
+        </div>
+      )}
+
+      {/* Live-feed names that match no team */}
+      {unmatchedFeed.length > 0 && (
+        <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f97316", color: "#fed7aa", fontSize: 12 }}>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>
+            ⚠️ {unmatchedFeed.length} name{unmatchedFeed.length === 1 ? "" : "s"} from the live feed {unmatchedFeed.length === 1 ? "doesn't" : "don't"} match a team in your bracket. Nothing was recorded for {unmatchedFeed.length === 1 ? "it" : "them"} — pick the team:
+          </div>
+          {unmatchedFeed.map((u) => (
+            <div key={u.key} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "2px 0" }}>
+              <span style={{ ...styles.mono, color: "#fff7ed" }}>"{u.raw}"</span>
+              <span style={{ color: "#fdba74" }}>
+                {u.kind === "sale" ? `sold for ${fmt(u.price)}${u.buyer ? " to " + u.buyer : ""}${u.isMine ? " (you)" : ""}` : "is up for bid"}
+              </span>
+              <select
+                style={{ ...styles.searchInput, width: "auto", padding: "2px 6px", fontSize: 11 }}
+                value=""
+                onChange={(e) => assignFeedName(u, e.target.value)}
+              >
+                <option value="">Assign to team…</option>
+                {[...allTeams]
+                  .filter((t) => u.kind !== "sale" || !sold[t.name])
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((t) => <option key={t.name} value={t.name}>{t.name} ({t.seed} {t.region})</option>)}
+              </select>
+              <button style={styles.smallBtn} onClick={() => dismissFeedName(u)} title="Ignore this name">Dismiss</button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Help mode banner */}
       {helpMode && (
@@ -4214,7 +4764,7 @@ function CalcuttaDashboard() {
         <div style={styles.rightPanel}>
           {/* Pot Tracker */}
           <div style={styles.rightSection}>
-            <HelpTip active={helpMode} text="Bayesian estimate of the final pot size. Uses each sale to update the prediction — high-value teams (1-seeds) give the most reliable signal. Confidence increases as more teams sell.">
+            <HelpTip active={helpMode} text="Projected final pot = money collected ÷ the share of the pot those teams were expected to bring in (based on their EV, with a small allowance for long shots selling above it), blended with your starting estimate early on. The range narrows as more of the field sells. If you know the pot better than the projection, lock it below and every EV uses your number.">
               <h3 style={styles.sectionTitle}>📈 Pot Tracker</h3>
             </HelpTip>
             <div style={styles.portfolioSummary}>
@@ -4226,8 +4776,8 @@ function CalcuttaDashboard() {
                 <span style={styles.mono}>{fmt(actualPotSoFar)}</span>
               </div>
               <div style={{ ...styles.pStatRow, fontWeight: 700 }}>
-                <span>Projected Final</span>
-                <span style={{ ...styles.mono, color: potTracker.delta >= 0 ? "#22c55e" : "#ef4444" }}>
+                <span>{potEstimate.locked ? "🔒 Locked Pot" : "Projected Final"}</span>
+                <span style={{ ...styles.mono, color: potEstimate.locked ? "#a5b4fc" : potTracker.delta >= 0 ? "#22c55e" : "#ef4444" }}>
                   {fmt(projectedPot)}
                 </span>
               </div>
@@ -4237,18 +4787,64 @@ function CalcuttaDashboard() {
                   {potTracker.delta >= 0 ? "+" : ""}{fmt(potTracker.delta)} {potTracker.direction}
                 </span>
               </div>
-              <div style={styles.pStatRow}>
-                <span>Confidence</span>
-                <span style={{ ...styles.mono, color: potEstimate.confidence > 0.6 ? "#22c55e" : potEstimate.confidence > 0.3 ? "#eab308" : "#64748b" }}>
-                  {(potEstimate.confidence * 100).toFixed(0)}% (±{fmt(potEstimate.std)})
-                </span>
-              </div>
-              {potEstimate.ciLow > 0 && (
+              {!potEstimate.locked && (() => {
+                // Typical error of the projection, in dollars and as a share of it
+                const relErr = projectedPot > 0 ? potEstimate.std / projectedPot : 0;
+                return (
+                  <div style={styles.pStatRow}>
+                    <span>Typical error</span>
+                    <span style={{ ...styles.mono, color: relErr < 0.05 ? "#22c55e" : relErr < 0.12 ? "#eab308" : "#64748b" }}>
+                      ±{fmt(potEstimate.std)} ({(relErr * 100).toFixed(0)}%)
+                    </span>
+                  </div>
+                );
+              })()}
+              {!potEstimate.locked && potEstimate.ciLow > 0 && (
                 <div style={styles.pStatRow}>
-                  <span>90% CI</span>
+                  <span>90% range</span>
                   <span style={styles.mono}>{fmt(potEstimate.ciLow)} – {fmt(potEstimate.ciHigh)}</span>
                 </div>
               )}
+              {!potEstimate.locked && potEstimate.shareSold > 0 && (
+                <div style={styles.pStatRow}>
+                  <span title="Share of the final pot the teams sold so far were expected to bring in">Expected share sold</span>
+                  <span style={styles.mono}>{(potEstimate.shareSold * 100).toFixed(0)}%</span>
+                </div>
+              )}
+              {/* Manual pot lock */}
+              <HelpTip active={helpMode} text="Type the pot size you expect and press Lock. Every EV, max bid and simulation then uses that number instead of the projection. Unlock to go back to the projection.">
+                <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
+                  {potEstimate.locked ? (
+                    <>
+                      <span style={{ fontSize: 10, color: "#a5b4fc", flex: 1 }}>
+                        Locked at {fmt(potOverride)}{actualPotSoFar > potOverride ? " (collected is already higher)" : ""}
+                      </span>
+                      <button style={styles.smallBtn} onClick={() => { setPotOverride(null); setPotLockInput(""); }} title="Go back to the projected pot">Unlock</button>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        style={{ ...styles.searchInput, flex: 1, width: "auto", padding: "3px 6px", fontSize: 11 }}
+                        type="number" min="0" placeholder="Lock pot at $"
+                        value={potLockInput}
+                        onChange={(e) => setPotLockInput(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") { const v = parseFloat(potLockInput); if (v > 0) setPotOverride(v); } }}
+                      />
+                      <button style={styles.smallBtn} disabled={!(parseFloat(potLockInput) > 0)}
+                        onClick={() => { const v = parseFloat(potLockInput); if (v > 0) setPotOverride(v); }}
+                        title="Use this pot size instead of the projection">🔒 Lock</button>
+                    </>
+                  )}
+                </div>
+              </HelpTip>
+              <HelpTip active={helpMode} text="How much of the pot the payout rules hand out. Configs can list payouts per winning team or per round; either is accepted and converted.">
+                <div style={{ fontSize: 10, color: (payoutInfo.total > 1.02 || payoutInfo.warning) ? "#f97316" : "#64748b", marginTop: 4 }}>
+                  Payouts: {(payoutInfo.roundTotal * 100).toFixed(1)}% rounds{payoutInfo.bonusTotal > 0 ? ` + ${(payoutInfo.bonusTotal * 100).toFixed(1)}% bonuses` : ""}
+                  {payoutInfo.mode === "per-round" && (
+                    <span title={"The config lists each round's total share of the pot. It was converted to a per-winner amount by dividing by the number of winners in the round." + (payoutInfo.scaledForBonuses ? " The round shares already added up to 100%, so the bonuses were taken off the top first." : "")}> · converted from per-round shares</span>
+                  )}
+                </div>
+              </HelpTip>
               {potTracker.nSold > 0 && (
                 <div style={styles.pStatRow}>
                   <span>Avg / Team</span>
@@ -6320,26 +6916,33 @@ function TournamentTab({ portfolio, prevPortfolio, showPrevPortfolio, results, s
   // Build list of all portfolio teams
   const portfolioTeams = useMemo(() => {
     const teams = [];
+    // Each row carries payoutTable: YOUR dollars for 0..6 wins — scaled by the
+    // share you own, on that auction's own pot and payout rules.
     // Current auction
     for (const [name, price] of Object.entries(myTeams)) {
       const t = allTeams.find(x => x.name === name);
       const r = results[name];
-      teams.push({ name, price, share: 1, auction: "Current", seed: t?.seed, region: t?.region, ev: r?.totalEv || 0 });
+      teams.push({ name, price, share: 1, auction: "Current", seed: t?.seed, region: t?.region, ev: r?.totalEv || 0,
+        payoutTable: buildPayoutTable(projectedPot, payouts, 1) });
     }
     for (const [name, info] of Object.entries(splitTeams)) {
       if (myTeams[name]) continue;
       const t = allTeams.find(x => x.name === name);
       const r = results[name];
-      teams.push({ name, price: info.price * info.share, share: info.share, auction: "Current", seed: t?.seed, region: t?.region, ev: (r?.totalEv || 0) * info.share });
+      const share = info.share || 0.5;
+      teams.push({ name, price: info.price * share, share, auction: "Current", seed: t?.seed, region: t?.region, ev: (r?.totalEv || 0) * share,
+        payoutTable: buildPayoutTable(projectedPot, payouts, share) });
     }
     // Previous portfolio
     if (showPrevPortfolio && prevPortfolio.length > 0) {
       for (const p of prevPortfolio) {
-        teams.push({ name: p.team, price: p.pricePaid * (p.share || 1), share: p.share || 1, auction: p.auction, seed: p.seed, region: p.region, ev: (p.ev || 0) * (p.share || 1) });
+        const share = p.share || 1;
+        teams.push({ name: p.team, price: p.pricePaid * share, share, auction: p.auction, seed: p.seed, region: p.region, ev: (p.ev || 0) * share,
+          payoutTable: (p.payouts && p.potSize) ? buildPayoutTable(p.potSize, p.payouts, share) : buildPayoutTable(projectedPot, payouts, share) });
       }
     }
     return teams;
-  }, [myTeams, splitTeams, allTeams, results, prevPortfolio, showPrevPortfolio]);
+  }, [myTeams, splitTeams, allTeams, results, prevPortfolio, showPrevPortfolio, projectedPot, payouts]);
 
   // Result options
   const STATUS_OPTIONS = [
@@ -6439,24 +7042,8 @@ function TournamentTab({ portfolio, prevPortfolio, showPrevPortfolio, results, s
       if (opt && opt.value) constraints[t.name] = opt;
     }
 
-    // Build entry payout tables
-    const RK = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
-    const defaultPayoutTable = [0];
-    let cum = 0;
-    for (let i = 0; i < 6; i++) { cum += projectedPot * (payouts[RK[i]] || 0); defaultPayoutTable.push(cum); }
-
-    const allEntries = portfolioTeams.map(t => {
-      let prevPayoutTable = null;
-      if (t.auction !== "Current" && showPrevPortfolio) {
-        const p = prevPortfolio.find(pp => pp.team === t.name);
-        if (p && p.payouts && p.potSize) {
-          prevPayoutTable = [0];
-          let c2 = 0;
-          for (let i = 0; i < 6; i++) { c2 += p.potSize * (p.payouts[RK[i]] || 0); prevPayoutTable.push(c2); }
-        }
-      }
-      return { name: t.name, price: t.price, auction: t.auction, payoutTable: prevPayoutTable || defaultPayoutTable };
-    });
+    // Entry payout tables are already share-scaled (see portfolioTeams)
+    const allEntries = portfolioTeams.map(t => ({ name: t.name, price: t.price, auction: t.auction, payoutTable: t.payoutTable }));
 
     const currentEntries = allEntries.filter(e => e.auction === "Current");
     const prevEntries = allEntries.filter(e => e.auction !== "Current");
@@ -6473,30 +7060,15 @@ function TournamentTab({ portfolio, prevPortfolio, showPrevPortfolio, results, s
   // Compute current locked-in payout from known results
   const currentPayout = useMemo(() => {
     let payout = 0;
-    const RK = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
     for (const t of portfolioTeams) {
       const tr = tournamentResults[t.name];
       if (!tr) continue;
       const opt = STATUS_OPTIONS.find(o => o.value === tr);
       if (!opt || opt.wins === 0) continue;
-      let table;
-      if (t.auction !== "Current") {
-        const p = prevPortfolio.find(pp => pp.team === t.name);
-        if (p && p.payouts && p.potSize) {
-          table = [0];
-          let c2 = 0;
-          for (let i = 0; i < 6; i++) { c2 += p.potSize * (p.payouts[RK[i]] || 0); table.push(c2); }
-        }
-      }
-      if (!table) {
-        table = [0];
-        let c2 = 0;
-        for (let i = 0; i < 6; i++) { c2 += projectedPot * (payouts[RK[i]] || 0); table.push(c2); }
-      }
-      payout += table[opt.wins] || 0;
+      payout += t.payoutTable[opt.wins] || 0;
     }
     return payout;
-  }, [portfolioTeams, tournamentResults, projectedPot, payouts, prevPortfolio]);
+  }, [portfolioTeams, tournamentResults]);
 
   const totalInvested = portfolioTeams.reduce((s, t) => s + t.price, 0);
 
@@ -6535,8 +7107,7 @@ function TournamentTab({ portfolio, prevPortfolio, showPrevPortfolio, results, s
             );
           }
 
-          // Compute per-auction collected payouts
-          const RK = ["R64", "R32", "Sweet 16", "Elite 8", "Final Four", "Championship"];
+          // Compute per-auction collected payouts (share-scaled tables from portfolioTeams)
           function getCollected(teams) {
             let payout = 0;
             for (const t of teams) {
@@ -6544,19 +7115,7 @@ function TournamentTab({ portfolio, prevPortfolio, showPrevPortfolio, results, s
               if (!tr) continue;
               const opt = STATUS_OPTIONS.find(o => o.value === tr);
               if (!opt || opt.wins === 0) continue;
-              let table;
-              if (t.auction !== "Current") {
-                const p = prevPortfolio.find(pp => pp.team === t.name);
-                if (p && p.payouts && p.potSize) {
-                  table = [0]; let c2 = 0;
-                  for (let i = 0; i < 6; i++) { c2 += p.potSize * (p.payouts[RK[i]] || 0); table.push(c2); }
-                }
-              }
-              if (!table) {
-                table = [0]; let c2 = 0;
-                for (let i = 0; i < 6; i++) { c2 += projectedPot * (payouts[RK[i]] || 0); table.push(c2); }
-              }
-              payout += table[opt.wins] || 0;
+              payout += t.payoutTable[opt.wins] || 0;
             }
             return payout;
           }

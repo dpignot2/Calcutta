@@ -1362,8 +1362,33 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
   };
 }
 
-function getVerdict(price, ev) {
+// ── Room caution ──
+// Some rooms price teams well. When such a room lets a team go for far less than it
+// usually pays for that seed, the team has more often been weak than a bargain: in one
+// group's five auctions (2022-2026), teams sold at or under 80% of the room's usual
+// price for their seed lost money every year, about 28% overall. With the caution
+// setting on, the dashboard says so instead of calling the price a bargain.
+// "Usual price" comes from the history file, so it assumes payout rules like past years.
+const ROOM_DISCOUNT_CAUTION = 0.80;
+
+/**
+ * How a price compares with what this room usually pays for the seed.
+ * Returns { usual, ratio, discounted }, or null when there is no history for the seed.
+ */
+function roomPriceContext(seed, price, pot, seedAvgFrac) {
+  const frac = seedAvgFrac ? seedAvgFrac[seed] : 0;
+  if (!(frac > 0) || !(pot > 0)) return null;
+  const usual = frac * pot;
+  const ratio = price > 0 ? price / usual : null;
+  return { usual, ratio, discounted: ratio != null && ratio <= ROOM_DISCOUNT_CAUTION };
+}
+
+function getVerdict(price, ev, room) {
   const ratio = ev / price;
+  // Caution on: the model likes the price, but the room is letting the team go cheap
+  if (room && room.caution && room.discounted && ratio >= 1.0) {
+    return { text: "ROOM IS PASSING", color: "#f59e0b", icon: "⚠️", caution: true };
+  }
   if (ratio >= 2.0) return { text: "GREAT VALUE", color: "#22c55e", icon: "💰" };
   if (ratio >= 1.5) return { text: "GOOD VALUE", color: "#22c55e", icon: "✅" };
   if (ratio >= 1.0) return { text: "FAIR PRICE", color: "#eab308", icon: "➡️" };
@@ -2367,6 +2392,7 @@ function CalcuttaDashboard() {
   const [unmatchedFeed, setUnmatchedFeed] = useState([]); // live-feed names that match no team: [{ key, raw, kind: "sale"|"live", price, buyer, isMine, time }]
   const [feedAliases, setFeedAliases] = useState({});     // feed names you assigned by hand: canonical feed name → team name
   const [potLockInput, setPotLockInput] = useState("");   // text in the "lock pot" box
+  const [discountCaution, setDiscountCaution] = useState(false); // room caution setting (see ROOM_DISCOUNT_CAUTION)
   const bidRef = useRef(null);
   const searchRef = useRef(null);
   // Refs so the live message handler can read current state without stale closures
@@ -2725,6 +2751,12 @@ function CalcuttaDashboard() {
   }, [potOverride, actualPotSoFar, basePot, sold, allTeams, evShares]);
   const projectedPot = potEstimate.mean;
 
+  // What this room usually pays for a seed and how a price compares (needs a history file)
+  const roomContext = useCallback((seed, price) => {
+    const ctx = roomPriceContext(seed, price, projectedPot, seedHistory?.seedAvgFrac);
+    return ctx ? { ...ctx, caution: discountCaution } : null;
+  }, [projectedPot, seedHistory, discountCaution]);
+
   // Compute all EVs
   const results = useMemo(() => {
     if (!allTeams.length) return {};
@@ -2776,6 +2808,7 @@ function CalcuttaDashboard() {
           if (state.tournamentResults) setTournamentResults(state.tournamentResults);
           if (state.showPrevPortfolio !== undefined) setShowPrevPortfolio(state.showPrevPortfolio);
           if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
+          if (typeof state.discountCaution === "boolean") setDiscountCaution(state.discountCaution);
           if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
         }
         // Auto-load embedded previous portfolio (if not already loaded from saved state)
@@ -2818,6 +2851,7 @@ function CalcuttaDashboard() {
         showPrevPortfolio: overrides.showPrevPortfolio !== undefined ? overrides.showPrevPortfolio : showPrevPortfolio,
         feedAliases: overrides.feedAliases !== undefined ? overrides.feedAliases : feedAliases,
         unmatchedFeed: overrides.unmatchedFeed !== undefined ? overrides.unmatchedFeed : unmatchedFeed,
+        discountCaution: overrides.discountCaution !== undefined ? overrides.discountCaution : discountCaution,
       };
       try {
         await (window.storage ? window.storage.set(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve());
@@ -2826,13 +2860,13 @@ function CalcuttaDashboard() {
         console.error("Failed to save state:", e);
       }
     },
-    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed]
+    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution]
   );
 
   // Auto-save on changes
   useEffect(() => {
     if (!loading && bracket) saveState();
-  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, loading]);
+  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution, loading]);
 
   // ============================================================
   // HANDLERS
@@ -2850,8 +2884,9 @@ function CalcuttaDashboard() {
       setMyTeams({});
       setPotOverride(null);
       setUnmatchedFeed([]);
+      setDiscountCaution(!!data.discount_caution);
       setJsonError("");
-      saveState({ bracket: data, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV });
+      saveState({ bracket: data, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV, discountCaution: !!data.discount_caution });
     } catch (e) {
       setJsonError(e.message);
     }
@@ -2863,6 +2898,7 @@ function CalcuttaDashboard() {
     setMyTeams({ ...SAMPLE_MY_TEAMS });
     setPotOverride(null);
     setUnmatchedFeed([]);
+    setDiscountCaution(false);
     setBudget(400);
     setSelectedTeam("Mississippi St");
     setCurrentBid("15");
@@ -2877,6 +2913,7 @@ function CalcuttaDashboard() {
       unmatchedFeed: [],
       budget: 400,
       historyCSV: SAMPLE_HISTORY_CSV,
+      discountCaution: false,
     });
   }
 
@@ -2932,6 +2969,8 @@ function CalcuttaDashboard() {
       if (cfg.bonus_womens_champ) bonuses.womens_champ = parseFloat(cfg.bonus_womens_champ);
       if (cfg.bonus_biggest_blowout) bonuses.biggest_blowout = parseFloat(cfg.bonus_biggest_blowout);
       if (cfg.bonus_heartbreaker) bonuses.heartbreaker = parseFloat(cfg.bonus_heartbreaker);
+      // Optional: discount_caution = 1 turns the room caution on for this group
+      const cautionFlag = /^(1|true|yes|on)$/i.test(String(cfg.discount_caution || "").trim());
       const payoutCheck = normalizePayouts(payouts, bonuses);
       if (payoutCheck.mode === "invalid") throw new Error(payoutCheck.error);
 
@@ -2996,7 +3035,7 @@ function CalcuttaDashboard() {
       const totalTeams = Object.values(regions).reduce((s, r) => s + r.length, 0);
       if (totalTeams !== 64) throw new Error(`Expected 64 teams, got ${totalTeams}`);
 
-      const bracketData = { pot_size: potSize, payouts, regions, bonuses };
+      const bracketData = { pot_size: potSize, payouts, regions, bonuses, discount_caution: cautionFlag };
 
       // Parse history if provided
       if (csvHistory) {
@@ -3008,8 +3047,9 @@ function CalcuttaDashboard() {
       setMyTeams({});
       setPotOverride(null);
       setUnmatchedFeed([]);
+      setDiscountCaution(cautionFlag);
       setJsonError("");
-      saveState({ bracket: bracketData, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV: csvHistory || "" });
+      saveState({ bracket: bracketData, sold: {}, myTeams: {}, potOverride: null, unmatchedFeed: [], historyCSV: csvHistory || "", discountCaution: cautionFlag });
     } catch (e) {
       setJsonError("CSV Error: " + e.message);
     }
@@ -3051,6 +3091,9 @@ function CalcuttaDashboard() {
         pct: bidNum / r.totalEv,
         isMine,
       };
+      const saleRoom = roomContext(r.team.seed, bidNum);
+      alert.caution = !!(saleRoom && saleRoom.caution && saleRoom.discounted);
+      alert.roomRatio = saleRoom ? saleRoom.ratio : null;
       setStealAlerts((prev) => [alert, ...prev].slice(0, 5));
       // Auto-dismiss after 8 seconds
       setTimeout(() => setStealAlerts((prev) => prev.filter((a) => a.id !== alert.id)), 8000);
@@ -3409,6 +3452,7 @@ function CalcuttaDashboard() {
       showPrevPortfolio,
       feedAliases,
       unmatchedFeed,
+      discountCaution,
     };
     const json = JSON.stringify(state, null, 2);
     const blob = new Blob([json], { type: "application/json" });
@@ -3446,6 +3490,7 @@ function CalcuttaDashboard() {
         if (state.showPrevPortfolio !== undefined) setShowPrevPortfolio(state.showPrevPortfolio);
         if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
         if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
+        if (typeof state.discountCaution === "boolean") setDiscountCaution(state.discountCaution);
         // Save to storage
         saveState(state);
         console.log("[Calcutta] Imported state from", state._exported || "unknown date");
@@ -3675,9 +3720,13 @@ function CalcuttaDashboard() {
     if (!r || liveBid <= 0) return null;
     const edge = r.totalEv - liveBid;
     const edgePct = r.totalEv > 0 ? edge / r.totalEv : 0;
-    if (edgePct > 0.4) return { team: liveCurrentItem, bid: liveBid, ev: r.totalEv, edge, pct: edgePct };
+    if (edgePct > 0.4) {
+      const room = roomContext(r.team.seed, liveBid);
+      return { team: liveCurrentItem, bid: liveBid, ev: r.totalEv, edge, pct: edgePct, seed: r.team.seed,
+        caution: !!(room && room.caution && room.discounted), roomRatio: room ? room.ratio : null };
+    }
     return null;
-  }, [liveCurrentItem, liveBid, results]);
+  }, [liveCurrentItem, liveBid, results, roomContext]);
 
   // ── Top-level recommendation: synthesize all signals into one action ──
   const recommendation = useMemo(() => {
@@ -3887,6 +3936,11 @@ function CalcuttaDashboard() {
 
     // 3. Steal alert (live bid way below EV)
     if (bid > 0 && ev > 0 && (ev - bid) / ev > 0.4) {
+      const room = roomContext(team.seed, bid);
+      if (room && room.caution && room.discounted) {
+        return { icon: "⚠️", text: "GOING CHEAP — " + currentTeam + " at $" + Math.round(bid) + " is " + Math.round((ev - bid) / ev * 100) + "% below EV, but only " + Math.round(room.ratio * 100) + "% of what this room usually pays for a " + team.seed + "-seed. Here that has more often meant a weak team than a bargain. Max bid $" + Math.round(r.maxBid) + " is a ceiling, not a target.",
+          color: "#f59e0b", bg: "rgba(245,158,11,0.1)" };
+      }
       return { icon: "🚨", text: "STEAL — " + currentTeam + " at $" + Math.round(bid) + " is " + Math.round((ev - bid) / ev * 100) + "% below EV ($" + Math.round(ev) + "). BID NOW.",
         color: "#22c55e", bg: "rgba(34,197,94,0.1)" };
     }
@@ -3986,7 +4040,7 @@ function CalcuttaDashboard() {
     return { icon: "📊", text: currentTeam + " — EV: $" + Math.round(ev) + " | Max bid: $" + Math.round(r.maxBid) + " | Enter a bid to see edge analysis.",
       color: "#94a3b8", bg: "rgba(148,163,184,0.04)" };
 
-  }, [liveCurrentItem, selectedTeam, allTeams, results, sold, liveBid, liveBidIsMine, bidNum, myTeams, splitTeams, budgetCap, bidderTotals, showUpcoming, upcomingQueue, splitPreview, prevPortfolio, showPrevPortfolio]);
+  }, [liveCurrentItem, selectedTeam, allTeams, results, sold, liveBid, liveBidIsMine, bidNum, myTeams, splitTeams, budgetCap, bidderTotals, showUpcoming, upcomingQueue, splitPreview, prevPortfolio, showPrevPortfolio, roomContext]);
 
   // ============================================================
   // RENDER HELPERS (use top-level fmt/pct)
@@ -4047,7 +4101,7 @@ function CalcuttaDashboard() {
                 <div style={styles.csvUploadLabel}>
                   <strong>config.csv</strong> <span style={{ color: "#ef4444" }}>required</span>
                   <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
-                    1 row: pot_size, payout_r64 through payout_champ, bonus_womens_champ, bonus_biggest_blowout, bonus_heartbreaker.
+                    1 row: pot_size, payout_r64 through payout_champ, bonus_womens_champ, bonus_biggest_blowout, bonus_heartbreaker. Optional: discount_caution (1 turns the room caution on).
                     Payouts can be the share paid to each winning team (R64 0.0075) or to the whole round (R64 0.24) — either is detected.
                   </div>
                 </div>
@@ -4195,15 +4249,17 @@ function CalcuttaDashboard() {
         )}
         {/* Steal Alert Banner */}
         {liveStealAlert && (
-          <div style={{ margin: "6px 16px", padding: "8px 16px", background: "rgba(34,197,94,0.15)", border: "2px solid #22c55e", borderRadius: 8, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", boxShadow: "0 0 12px rgba(34,197,94,0.3)" }}
+          <div style={{ margin: "6px 16px", padding: "8px 16px", background: liveStealAlert.caution ? "rgba(245,158,11,0.12)" : "rgba(34,197,94,0.15)", border: liveStealAlert.caution ? "2px solid #f59e0b" : "2px solid #22c55e", borderRadius: 8, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", boxShadow: "0 0 12px rgba(34,197,94,0.3)" }}
             onClick={() => { setSelectedTeam(liveStealAlert.team); setCurrentBid(String(liveStealAlert.bid)); }}>
-            <span style={{ fontSize: 20 }}>🚨</span>
+            <span style={{ fontSize: 20 }}>{liveStealAlert.caution ? "⚠️" : "🚨"}</span>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "#4ade80" }}>
-                STEAL ALERT: {liveStealAlert.team} at ${liveStealAlert.bid}
+              <div style={{ fontSize: 13, fontWeight: 700, color: liveStealAlert.caution ? "#fbbf24" : "#4ade80" }}>
+                {liveStealAlert.caution ? "GOING CHEAP" : "STEAL ALERT"}: {liveStealAlert.team} at ${liveStealAlert.bid}
               </div>
-              <div style={{ fontSize: 11, color: "#86efac" }}>
-                EV: {fmt(liveStealAlert.ev)} · Edge: +{fmt(liveStealAlert.edge)} ({(liveStealAlert.pct * 100).toFixed(0)}% below value) · Click to bid
+              <div style={{ fontSize: 11, color: liveStealAlert.caution ? "#fcd34d" : "#86efac" }}>
+                {liveStealAlert.caution
+                  ? <>EV: {fmt(liveStealAlert.ev)} · {(liveStealAlert.roomRatio * 100).toFixed(0)}% of what this room usually pays for a {liveStealAlert.seed}-seed. Here that has more often meant a weak team than a bargain · Click to view</>
+                  : <>EV: {fmt(liveStealAlert.ev)} · Edge: +{fmt(liveStealAlert.edge)} ({(liveStealAlert.pct * 100).toFixed(0)}% below value) · Click to bid</>}
               </div>
             </div>
           </div>
@@ -4212,13 +4268,19 @@ function CalcuttaDashboard() {
         {marketTemp && marketTemp.ratio !== 1 && (
           <div style={{ margin: "0 16px 4px", fontSize: 10, color: marketTemp.color, display: "flex", flexDirection: "column", gap: 2 }}>
             <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <span>{marketTemp.advice}</span>
-              {marketTemp.steals.length > 0 && <span>💎 {marketTemp.steals.length} steal{marketTemp.steals.length > 1 ? "s" : ""} so far</span>}
+              <span>{discountCaution && marketTemp.ratio < 0.95
+                ? "Teams are selling below the model. In this room that has more often meant weak teams than bargains — don't chase discounts."
+                : marketTemp.advice}</span>
+              {marketTemp.steals.length > 0 && (discountCaution
+                ? <span>⚠️ {marketTemp.steals.length} sold well below the model</span>
+                : <span>💎 {marketTemp.steals.length} steal{marketTemp.steals.length > 1 ? "s" : ""} so far</span>)}
               {marketTemp.overpays.length > 0 && <span>🔥 {marketTemp.overpays.length} overpay{marketTemp.overpays.length > 1 ? "s" : ""}</span>}
             </div>
             <div style={{ fontSize: 9, color: "#94a3b8", fontStyle: "italic" }}>
               {marketTemp.ratio < 0.95
-                ? "💡 Cold market = bid MORE OFTEN, not higher. Lowball everything — pick up what falls to you."
+                ? (discountCaution
+                  ? "💡 Room caution is on: cheap has not meant good value in this room. Treat max bids as ceilings."
+                  : "💡 Cold market = bid MORE OFTEN, not higher. Lowball everything — pick up what falls to you.")
                 : marketTemp.ratio > 1.05
                   ? "💡 Hot market = bid LESS OFTEN, not lower. Let the overpayers burn cash — your deals come later."
                   : "💡 Fair market = trust your max bids. The model is tracking reality."}
@@ -4586,6 +4648,7 @@ function CalcuttaDashboard() {
               {bidNum > 0 && selectedResult && (
                 <HelpTip active={helpMode} text="Color-coded verdict: how the current bid compares to EV. Green = good value (bid < EV). Yellow = fair. Red = overpaying. The bar shows bid position relative to EV and max bid.">
                   <VerdictBar price={bidNum} ev={selectedResult.totalEv} maxBid={selectedResult.maxBid}
+                    room={roomContext(selectedResult.team.seed, bidNum)} seed={selectedResult.team.seed}
                     evLow={ciMode === "pot"
                       ? selectedResult.totalEv * (potEstimate.ciLow > 0 ? potEstimate.ciLow / projectedPot : 0.85)
                       : selectedResult.evLow * (potEstimate.ciLow > 0 ? potEstimate.ciLow / projectedPot : 0.85)}
@@ -4631,8 +4694,10 @@ function CalcuttaDashboard() {
                           const scaledMin = hist.minFrac * projectedPot;
                           const scaledMax = hist.maxFrac * projectedPot;
                           const scaledMed = hist.medianFrac * projectedPot;
+                          // With room caution on, a price in the low end of the room's range is a warning colour, not a good one
+                          const cheapColor = discountCaution ? "#f59e0b" : "#22c55e";
                           return (
-                            <span style={{ color: thisBid < scaledMin ? "#22c55e" : thisBid > scaledMax ? "#ef4444" : thisBid <= scaledMed ? "#22c55e" : "#eab308", fontWeight: 600, fontSize: 11 }}>
+                            <span style={{ color: thisBid < scaledMin ? cheapColor : thisBid > scaledMax ? "#ef4444" : thisBid <= scaledMed ? cheapColor : "#eab308", fontWeight: 600, fontSize: 11 }}>
                               {thisBid < scaledMin ? "📉 BELOW hist range!" : thisBid > scaledMax ? "📈 ABOVE hist range!" : thisBid <= scaledMed ? "— lower half" : "— upper half"}
                             </span>
                           );
@@ -4678,7 +4743,7 @@ function CalcuttaDashboard() {
               {/* Tab content */}
               <div style={styles.tabContent}>
                 {activeTab === "analysis" && selectedResult && (
-                  <AnalysisTab result={selectedResult} bid={bidNum} pot={projectedPot} potEstimate={potEstimate} payouts={payouts} bonuses={bonuses} sold={sold} helpMode={helpMode} budgetCap={budgetCap} mySpent={portfolio.capSpent} ciMode={ciMode} seedHistory={seedHistory} nSold={Object.keys(sold).length} nMyTeams={new Set([...Object.keys(myTeams), ...Object.keys(splitTeams)]).size} setCurrentBid={setCurrentBid}
+                  <AnalysisTab result={selectedResult} bid={bidNum} pot={projectedPot} potEstimate={potEstimate} payouts={payouts} bonuses={bonuses} sold={sold} helpMode={helpMode} budgetCap={budgetCap} mySpent={portfolio.capSpent} ciMode={ciMode} seedHistory={seedHistory} roomCaution={discountCaution} nSold={Object.keys(sold).length} nMyTeams={new Set([...Object.keys(myTeams), ...Object.keys(splitTeams)]).size} setCurrentBid={setCurrentBid}
                     bidCtx={{
                       remainingPosEV: allTeams.filter(t => !sold[t.name] && results[t.name] && results[t.name].totalEv > 0).length,
                       totalUnsoldEV: allTeams.filter(t => !sold[t.name] && results[t.name]).reduce((s, t) => s + (results[t.name]?.totalEv || 0), 0),
@@ -4843,6 +4908,16 @@ function CalcuttaDashboard() {
                   {payoutInfo.mode === "per-round" && (
                     <span title={"The config lists each round's total share of the pot. It was converted to a per-winner amount by dividing by the number of winners in the round." + (payoutInfo.scaledForBonuses ? " The round shares already added up to 100%, so the bonuses were taken off the top first." : "")}> · converted from per-round shares</span>
                   )}
+                </div>
+              </HelpTip>
+              <HelpTip active={helpMode} text="Turn this on for a room whose prices have been a better guide than a discount. With it on, a team selling far below what this room usually pays for its seed gets a caution instead of being called a bargain or a steal. It needs a history file. You can also set it in config.csv with discount_caution = 1.">
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: 10, color: discountCaution ? "#fbbf24" : "#64748b" }}>
+                  <span style={{ flex: 1 }}>Room caution{discountCaution && !seedHistory?.seedAvgFrac ? " (load history to use it)" : ""}</span>
+                  <button style={{ ...styles.smallBtn, ...(discountCaution ? { background: "#78350f", color: "#fbbf24", border: "1px solid #f59e0b" } : {}) }}
+                    onClick={() => setDiscountCaution((v) => !v)}
+                    title="Warn, rather than call it a bargain, when a team sells far below what this room usually pays for its seed">
+                    {discountCaution ? "⚠️ On" : "Off"}
+                  </button>
                 </div>
               </HelpTip>
               {potTracker.nSold > 0 && (
@@ -5534,20 +5609,21 @@ function CalcuttaDashboard() {
         <div style={{ position: "fixed", top: 80, right: 20, zIndex: 999, display: "flex", flexDirection: "column", gap: 8 }}>
           {stealAlerts.map((a) => (
             <div key={a.id} style={{
-              background: a.isMine ? "#065f46" : "#7f1d1d",
-              border: a.isMine ? "2px solid #22c55e" : "2px solid #ef4444",
+              background: a.caution ? "#451a03" : a.isMine ? "#065f46" : "#7f1d1d",
+              border: a.caution ? "2px solid #f59e0b" : a.isMine ? "2px solid #22c55e" : "2px solid #ef4444",
               borderRadius: 12, padding: "12px 16px", minWidth: 260,
               animation: "slideIn 0.3s ease-out",
               boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
             }}>
-              <div style={{ fontWeight: 800, fontSize: 14, color: a.isMine ? "#22c55e" : "#fbbf24" }}>
-                {a.isMine ? "🎉 YOU GOT A STEAL!" : "🚨 STEAL ALERT"}
+              <div style={{ fontWeight: 800, fontSize: 14, color: a.caution ? "#fbbf24" : a.isMine ? "#22c55e" : "#fbbf24" }}>
+                {a.caution ? (a.isMine ? "⚠️ YOU BOUGHT A TEAM THE ROOM PASSED ON" : "⚠️ THE ROOM PASSED ON THIS ONE") : a.isMine ? "🎉 YOU GOT A STEAL!" : "🚨 STEAL ALERT"}
               </div>
               <div style={{ fontSize: 13, marginTop: 4 }}>
                 ({a.seed}) {a.team} sold for {fmt(a.price)}
               </div>
               <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>
                 EV: {fmt(a.ev)} — paid only {(a.pct * 100).toFixed(0)}% of value
+                {a.caution && a.roomRatio != null ? ` · ${(a.roomRatio * 100).toFixed(0)}% of the room's usual price for the seed` : ""}
               </div>
               <button
                 style={{ ...styles.smallBtn, marginTop: 6, fontSize: 10 }}
@@ -5591,15 +5667,15 @@ function StatPill({ label, value, accent, warn }) {
   );
 }
 
-function VerdictBar({ price, ev, maxBid, evLow, evHigh }) {
-  const v = getVerdict(price, ev);
+function VerdictBar({ price, ev, maxBid, evLow, evHigh, room, seed }) {
+  const v = getVerdict(price, ev, room);
   const edge = ev - price;
   const be = edge >= 0;
   // Confidence-adjusted verdict
   const belowFloor = evLow > 0 && price < evLow;
   const aboveCeiling = evHigh > 0 && price > evHigh;
   return (
-    <div style={{ ...styles.verdictBar, borderColor: v.color + "40" }}>
+    <div style={{ ...styles.verdictBar, borderColor: v.color + "40", flexWrap: "wrap", rowGap: 4 }}>
       <span style={{ color: v.color, fontWeight: 700, fontSize: 13 }}>{v.icon} {v.text}</span>
       <span style={styles.mono}>Edge: <span style={{ color: be ? "#22c55e" : "#ef4444" }}>{edge >= 0 ? "+" : ""}{`$${edge.toFixed(0)}`}</span></span>
       <span style={styles.mono}>Max Bid: {`$${maxBid.toFixed(0)}`}</span>
@@ -5608,11 +5684,22 @@ function VerdictBar({ price, ev, maxBid, evLow, evHigh }) {
           {belowFloor ? "✅ Below pessimistic EV" : aboveCeiling ? "❌ Above optimistic EV" : `CI: ${fmt(evLow)}–${fmt(evHigh)}`}
         </span>
       )}
+      {room && room.ratio != null && (
+        <span title="This price compared with what this room has usually paid for a team of this seed, from your history file and scaled to the current pot"
+          style={{ fontSize: 10, color: room.caution && room.discounted ? "#f59e0b" : "#94a3b8" }}>
+          Room: {(room.ratio * 100).toFixed(0)}% of its usual {fmt(room.usual)} for a {seed}-seed
+        </span>
+      )}
+      {v.caution && (
+        <div style={{ flexBasis: "100%", fontSize: 10, color: "#fbbf24" }}>
+          This room usually pays more for a {seed}-seed. When it has let a team go this cheap, the team has more often been weak than a bargain. Max bid is a ceiling, not a target.
+        </div>
+      )}
     </div>
   );
 }
 
-function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, helpMode, budgetCap, mySpent, ciMode, seedHistory, nSold, nMyTeams, setCurrentBid, bidCtx }) {
+function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, helpMode, budgetCap, mySpent, ciMode, seedHistory, nSold, nMyTeams, setCurrentBid, bidCtx, roomCaution }) {
   if (!result) return null;
   // Breakeven: primary = at max bid (what you'd likely pay), secondary = at current bid if meaningful
   const beAtMax = breakEvenRound(result.maxBid, pot, result.roundProbs, payouts, bonuses);
@@ -5836,6 +5923,11 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
                 <span style={{ fontSize: 16 }}>{strat.emoji}</span>
                 <span style={{ fontSize: 13, fontWeight: 700, color: strat.color }}>{strat.headline}</span>
               </div>
+              {roomCaution && (
+                <div style={{ fontSize: 10, color: "#fbbf24", marginBottom: 4 }}>
+                  ⚠️ Room caution is on: when this room lets a team go cheap, it has usually been cheap for a reason. Treat the bids below as ceilings, not targets.
+                </div>
+              )}
               <div style={{ fontSize: 11, color: "#94a3b8", lineHeight: 1.5 }}>{strat.detail}</div>
               {strat.entryPrice && strat.mode !== "PASS" && (
                 <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

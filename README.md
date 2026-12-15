@@ -94,6 +94,8 @@ Payouts can be written either way, and the dashboard works out which you used:
 
 The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
 
+An optional last column, `discount_caution`, turns on **room caution** for a group (`1` = on). See [Room caution](#room-caution) below.
+
 ### Step 5: Open the dashboard
 
 Double-click `calcutta_dashboard.html`. Click **📄 Upload CSVs** and upload `teams.csv`, `config.csv`, and optionally `history.csv`.
@@ -280,6 +282,14 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Typical error and 90% range** — Both shrink as more of the field sells
 - **Lock the pot** — Type a pot size and press Lock to use your number for every EV, max bid and simulation; Unlock returns to the projection
 - **Projected vs Base** — Shows HOT/COLD/ON TRACK relative to initial estimate
+
+### Room Caution
+For a room whose prices have been a better guide than a discount. It is off by default, on for a group whose `config.csv` has `discount_caution` set to `1`, and can be switched in the Pot Tracker.
+
+- **What it does** — When a team's price is at or under 80% of what the room has usually paid for that seed (from the history file, scaled to the current pot), the dashboard shows **ROOM IS PASSING** instead of a value verdict, **GOING CHEAP** instead of a steal alert, and a caution note on the bidding strategy. Max bid stays a ceiling
+- **Room price** — With a history file loaded, the verdict bar always shows the bid as a share of the room's usual price for the seed, whether caution is on or not
+- **Why** — In Jay's five auctions (2022–2026), teams sold at or under 80% of the room's usual price for their seed lost money every year: 106 teams, about −28% overall (−40%, −29%, −12%, −19%, −56%). Same-seed teams picked at random do that badly about one time in ten, so this is suggestive rather than proven. In Danny's 2023–2025 auctions the same teams returned +17%, so it is off there
+- **Limits** — It needs a history file, and "usual price" assumes payout rules like the history years. It does not find bargains; it stops the dashboard calling a discounted team one
 
 ### Suggestions Engine
 - **Multi-factor scoring** — Ranks unsold teams by:

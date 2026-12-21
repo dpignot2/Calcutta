@@ -38,7 +38,15 @@ const DEFAULT_PAYOUTS = { R64: 0.0075, R32: 0.0134, "Sweet 16": 0.0225, "Elite 8
 const DEFAULT_BONUSES = { womens_champ: 0.01, biggest_blowout: 0.02, heartbreaker: 0 };
 const DEFAULT_POT_SIZE = 5000;
 const DEFAULT_CAP = 0;
-const RISK_DISCOUNT = 0.85;
+// Max bid (the walk-away price) as a multiple of a team's EV. Replaying 2022-2026 in
+// both rooms with the values the dashboard showed at the time of each sale (bonuses
+// included): teams bought at or under 115% of EV returned +10% (Jay) and +18% (Danny),
+// 115-130% about broke even (+7%, -2%), and anything dearer lost about half its price.
+const MAX_BID_FRACTION = 1.15;
+// A comfortable price to aim for: the base for opening bids, and the price assumed
+// for "what if I bought this" when no bid is entered. (This was the max bid until the
+// walk-away moved to 115%.)
+const TARGET_BID_FRACTION = 0.85;
 const VEGAS_DISAGREE_THRESHOLD = 1.5;
 const STORAGE_KEY = "calcutta-auction-state";
 
@@ -946,7 +954,8 @@ function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs
     team,
     roundEvs,
     totalEv,
-    maxBid: totalEv * RISK_DISCOUNT,
+    maxBid: totalEv * MAX_BID_FRACTION,
+    targetBid: totalEv * TARGET_BID_FRACTION,
     evLow,
     evHigh,
     probLow,
@@ -1071,6 +1080,8 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
 
   const seed = team.seed;
   const ev = result.totalEv;
+  // maxBid is the walk-away (115% of EV); opening bids are built from the target price
+  const targetBid = result.targetBid != null ? result.targetBid : ev * TARGET_BID_FRACTION;
   const bp = getSchoolBrandPremium(team.name, schoolPremiums);
   const hasBrandTax = bp && bp.avgPremium > 0.2;
   const isStealth = bp && bp.avgPremium < -0.15;
@@ -1115,7 +1126,7 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
   let lastTeamBid = 0;
   let tappedOut = 0;
   if (bidders.length > 0) {
-    const currentPrice = maxBid;
+    const currentPrice = targetBid;
     for (const b of bidders) {
       const spent = b.spent || 0;
       if (spent >= softCap) {
@@ -1277,7 +1288,7 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
 
   // ── CAUTION: profile is terrible (lopsided + lucky) ──
   if (isProfileWeak && !isProfileStrong && seed <= 6) {
-    const ep = Math.min(Math.round(maxBid * 0.75 * contextMult), Math.round(maxBid));
+    const ep = Math.min(Math.round(targetBid * 0.75 * contextMult), Math.round(maxBid));
     return {
       mode: "CAUTION", emoji: "⚠️", color: "#f97316",
       headline: "CAUTION — Profile red flags, don't overpay",
@@ -1369,7 +1380,7 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
 
   // ── TARGET: 1-2 seeds mid/late auction ──
   if (seed <= 2) {
-    const ep = Math.min(Math.round(maxBid * 0.85 * contextMult), Math.round(maxBid));
+    const ep = Math.min(Math.round(targetBid * 0.85 * contextMult), Math.round(maxBid));
     return {
       mode: "TARGET", emoji: "🏹", color: "#3b82f6",
       headline: "TARGET — Premium team, bid deliberately",
@@ -1440,7 +1451,9 @@ function getVerdict(price, ev, room) {
   if (ratio >= 2.0) return { text: "GREAT VALUE", color: "#22c55e", icon: "💰" };
   if (ratio >= 1.5) return { text: "GOOD VALUE", color: "#22c55e", icon: "✅" };
   if (ratio >= 1.0) return { text: "FAIR PRICE", color: "#eab308", icon: "➡️" };
-  if (ratio >= 0.75) return { text: "OVERPAYING", color: "#f97316", icon: "⚠️" };
+  // Above EV but at or under the max bid: these buys have still paid off
+  if (price <= ev * MAX_BID_FRACTION + 0.005) return { text: "FULL PRICE", color: "#eab308", icon: "🤏" };
+  if (ratio >= 0.75) return { text: "OVER YOUR MAX", color: "#f97316", icon: "⚠️" };
   return { text: "TOO RICH", color: "#ef4444", icon: "🚫" };
 }
 
@@ -3519,7 +3532,7 @@ function CalcuttaDashboard() {
       .map((t) => {
         const r = results[t.name];
         if (!r) return null;
-        const price = r.maxBid;
+        const price = r.targetBid; // planned price for the what-if, not the walk-away
         if (price <= 0) return null;
 
         // Budget filter
@@ -3629,8 +3642,8 @@ function CalcuttaDashboard() {
 
     // Expected price per team: live seed pricing from THIS auction when
     // available, else the group's historical seed pricing (with brand
-    // premium), else max bid as a last resort.
-    // NOTE: the old ranking used ev/maxBid — but maxBid = EV × 0.85, so
+    // premium), else the target price (EV × 0.85) as a last resort.
+    // NOTE: the old ranking used EV over a fixed fraction of EV, so
     // every team scored exactly 1/0.85, the sort was an all-way tie, and
     // the "optimizer" just bought 1-seeds until the budget ran out.
     // Ranking by EV per dollar of EXPECTED price finds actual bargains.
@@ -3641,7 +3654,7 @@ function CalcuttaDashboard() {
         const est = estimateSellingPrice(t.name, t.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac, seedHistory.schoolPremiums);
         if (est.expectedPrice > 0 && est.expectedPrice !== r.totalEv) return Math.max(1, est.expectedPrice);
       }
-      return Math.max(1, r.maxBid);
+      return Math.max(1, r.targetBid);
     };
 
     // Greedy knapsack over expected prices, respecting budget
@@ -3669,7 +3682,7 @@ function CalcuttaDashboard() {
       const regionPenalty = (usedRegions[c.region] || 0) >= 2 ? 0.7 : 1.0;
       const adjScore = c.score * regionPenalty;
       // Skip teams expected to sell at or above their EV — no edge there.
-      // (With no pricing data, price falls back to maxBid and score is
+      // (With no pricing data, price falls back to the target price and score is
       // uniformly 1.18, so the floor passes and ranking degrades to
       // highest-EV-first — honest behavior for a data-free state.)
       if (adjScore < 1.0) continue;
@@ -4003,7 +4016,7 @@ function CalcuttaDashboard() {
     const ev = r.totalEv;
     const splitShare = splitPreview.active ? splitPreview.share : 1.0;
     const myEv = ev * splitShare;
-    const myCost = (bid || r.maxBid) * splitShare;
+    const myCost = (bid || r.targetBid) * splitShare;
     const edge = myEv - myCost;
     const splitLabel = splitShare < 1 ? " (" + Math.round(splitShare * 100) + "% split)" : "";
     const myTeamNames = [...new Set([...Object.keys(myTeams), ...Object.keys(splitTeams)])];
@@ -4168,7 +4181,7 @@ function CalcuttaDashboard() {
 
     // 2. Bracket conflict — edge vs actual overlap cost
     if (conflict && conflict.allConflicts && conflict.allConflicts.length > 0) {
-      const bidPrice = bid || r.maxBid;
+      const bidPrice = bid || r.targetBid;
       const edgeAtBid = ev - bidPrice;
       // Sum costs: each conflict's wasted EV × actual probability both teams get there
       const totalEffectiveCost = conflict.allConflicts.reduce((s, c) => s + c.wastedEv * c.pMeet, 0);
@@ -4219,7 +4232,7 @@ function CalcuttaDashboard() {
     const bt = Object.values(bidderTotals);
     let capBidders = 0;
     for (const b of bt) {
-      if ((b.spent || 0) < cap && (b.spent || 0) + (r.maxBid || 200) > cap) capBidders++;
+      if ((b.spent || 0) < cap && (b.spent || 0) + (r.targetBid || 200) > cap) capBidders++;
     }
 
     // Current team's approximate edge
@@ -4240,7 +4253,7 @@ function CalcuttaDashboard() {
 
     // 6b. Low severity bracket overlap — don't block, but inform
     if (conflict && conflict.severity === "low" && conflict.allConflicts) {
-      const bidPrice = bid || r.maxBid;
+      const bidPrice = bid || r.targetBid;
       const edgeAtBid = ev - bidPrice;
       const totalEffCost = conflict.allConflicts.reduce((s, c) => s + c.wastedEv * c.pMeet, 0);
       const conflictList = conflict.allConflicts.map(c => c.opponent + " " + c.round).join(", ");
@@ -4253,7 +4266,7 @@ function CalcuttaDashboard() {
 
     // 7. Wave active — many cap bidders fighting
     if (capBidders >= 4 && bt.length > 0) {
-      const freeBidders = bt.filter(b => (b.spent || 0) + (r.maxBid || 200) <= cap).length;
+      const freeBidders = bt.filter(b => (b.spent || 0) + (r.targetBid || 200) <= cap).length;
       if (capBidders > freeBidders && ev < 400) {
         return { icon: "🌊", text: "WAVE — " + capBidders + " cap bidders are fighting. Prices are inflated. Let them burn cash and buy the next one cheaper.",
           color: "#f59e0b", bg: "rgba(245,158,11,0.08)" };
@@ -4263,7 +4276,7 @@ function CalcuttaDashboard() {
     // 8. Dry spell ahead — this is the best edge for a while
     const drySpell = upcomingResolved.length >= 3 && upcomingResolved.slice(0, 4).every(u => u.edge < 20);
     if (drySpell && currentExpEdge > 30) {
-      return { icon: "⭐", text: "BID — Best edge for a while. Next " + Math.min(4, upcomingResolved.length) + " teams all have thin expected edge. Open at $" + Math.round(r.maxBid * 0.6) + ", max $" + Math.round(r.maxBid) + ".",
+      return { icon: "⭐", text: "BID — Best edge for a while. Next " + Math.min(4, upcomingResolved.length) + " teams all have thin expected edge. Open at $" + Math.round(r.targetBid * 0.6) + ", max $" + Math.round(r.maxBid) + ".",
         color: "#22c55e", bg: "rgba(34,197,94,0.08)" };
     }
 
@@ -4277,17 +4290,17 @@ function CalcuttaDashboard() {
         return { icon: "👍", text: "GOOD PRICE" + splitLabel + " — $" + Math.round(bid) + (splitShare < 1 ? " (your $" + Math.round(myCost) + ", EV $" + Math.round(myEv) + ")" : " under EV ($" + Math.round(ev) + ")") + ". Edge: +$" + Math.round(edge) + ".",
           color: "#4ade80", bg: "rgba(74,222,128,0.06)" };
       }
-      if (edge > -myEv * 0.1) {
-        return { icon: "🤏", text: "FAIR PRICE" + splitLabel + " — $" + Math.round(bid) + (splitShare < 1 ? " (your $" + Math.round(myCost) + " vs EV $" + Math.round(myEv) + ")" : " close to EV ($" + Math.round(ev) + ")") + ". Thin margin.",
+      if (myCost <= myEv * MAX_BID_FRACTION + 0.005) {
+        return { icon: "🤏", text: "FULL PRICE" + splitLabel + " — $" + Math.round(bid) + (splitShare < 1 ? " (your $" + Math.round(myCost) + " vs EV $" + Math.round(myEv) + ")" : " is above EV ($" + Math.round(ev) + ")") + " but inside your max ($" + Math.round(r.maxBid * splitShare) + "). Teams bought in this range have still paid off.",
           color: "#eab308", bg: "rgba(234,179,8,0.06)" };
       }
-      return { icon: "🛑", text: "OVERPRICED" + splitLabel + " — $" + Math.round(bid) + (splitShare < 1 ? " (your $" + Math.round(myCost) + " exceeds your EV $" + Math.round(myEv) + ")" : " exceeds EV ($" + Math.round(ev) + ")") + " by $" + Math.round(Math.abs(edge)) + ".",
+      return { icon: "🛑", text: "OVER YOUR MAX" + splitLabel + " — $" + Math.round(bid) + (splitShare < 1 ? " (your $" + Math.round(myCost) + " vs max $" + Math.round(r.maxBid * splitShare) + ")" : " is past your max ($" + Math.round(r.maxBid) + ")") + " by $" + Math.round(myCost - r.maxBid * splitShare) + ". Let it go.",
         color: "#ef4444", bg: "rgba(239,68,68,0.06)" };
     }
 
     // 10. No bid entered — show general recommendation
     if (nMyTeams === 0 && Object.keys(sold).length > 10) {
-      return { icon: "⏰", text: "You own 0 teams and " + Object.keys(sold).length + " are sold. You need to get on the board soon. Open at $" + Math.round(r.maxBid * 0.6) + ".",
+      return { icon: "⏰", text: "You own 0 teams and " + Object.keys(sold).length + " are sold. You need to get on the board soon. Open at $" + Math.round(r.targetBid * 0.6) + ".",
         color: "#f97316", bg: "rgba(249,115,22,0.06)" };
     }
 
@@ -4765,17 +4778,34 @@ function CalcuttaDashboard() {
                       bid being considered (typed bid, else live bid). */}
                   {selectedResult && (() => {
                     const maxB = selectedResult.maxBid || 0;
+                    const evB = selectedResult.totalEv || 0;
                     const refBid = bidNum > 0 ? bidNum : (selectedTeam === liveCurrentItem ? liveBid : 0);
+                    // Green up to EV, yellow from EV up to the max, red past it
                     const heroColor = refBid <= 0
                       ? "#fbbf24"
-                      : refBid <= maxB * 0.8 ? "#22c55e"
+                      : refBid <= evB ? "#22c55e"
                       : refBid <= maxB ? "#eab308"
                       : "#ef4444";
+                    // How far the max could still move while the pot is a projection (90% range).
+                    // Before the first sale there is no range yet, so use the starting estimate's spread.
+                    const potSpread = 1.645 * (potEstimate.std || 0);
+                    const potLo = potEstimate.ciLow > 0 ? potEstimate.ciLow : Math.max(0, projectedPot - potSpread);
+                    const potHi = potEstimate.ciHigh > 0 ? potEstimate.ciHigh : projectedPot + potSpread;
+                    const potSwing = projectedPot > 0 ? Math.max(projectedPot - potLo, potHi - projectedPot) / projectedPot : 0;
+                    const potUnsettled = potSwing > MAX_BID_FRACTION - 1; // the pot could be off by more than the max's 15% margin
                     return (
-                      <HelpTip active={helpMode} text="Your max bid (EV × 85% risk discount) — the most you should pay. Green = current bid is comfortably below it, yellow = approaching it, red = STOP, bidding has passed your number.">
+                      <HelpTip active={helpMode} text="Your max bid: 115% of EV, the walk-away price. Green = the bid is at or under EV. Yellow = above EV but inside your max (teams bought in this range have still paid off). Red = STOP, bidding has passed your number. The line under it shows how far the max could move while the pot is still a projection; early in the auction that can be more than the 15% margin, so treat the max as soft until it settles.">
                         <div style={{ fontSize: 38, fontWeight: 900, lineHeight: 1.05, fontFamily: "'DM Mono', monospace", color: heroColor }}>
                           MAX {fmt(maxB)}
                         </div>
+                        {potSwing >= 0.03 && (
+                          <div
+                            style={{ fontSize: 10, fontWeight: 700, fontFamily: "'DM Mono', monospace", color: potUnsettled ? "#f59e0b" : "#64748b" }}
+                            title={"The pot is still a projection. 90% of the time it should end between " + fmt(potLo) + " and " + fmt(potHi) + ", which would put this max between " + fmt(maxB * potLo / projectedPot) + " and " + fmt(maxB * potHi / projectedPot) + "." + (potUnsettled ? " That is wider than the max's 15% margin: the first few prices set the pot, so be careful buying near your max until it settles." : "")}
+                          >
+                            {potUnsettled ? "⚠️ " : ""}pot ±{Math.round(potSwing * 100)}% → max {fmt(maxB * potLo / projectedPot)}–{fmt(maxB * potHi / projectedPot)}
+                          </div>
+                        )}
                         {refBid > maxB && (
                           <div style={{ fontSize: 11, fontWeight: 800, color: "#ef4444" }}>OVER YOUR NUMBER — let it go</div>
                         )}
@@ -6036,8 +6066,8 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
   const evCiHigh = ciMode === "pot"
     ? result.totalEv * potRatioHigh
     : (result.evHigh || result.totalEv * 1.2) * potRatioHigh;
-  const maxBidLow = evCiLow * RISK_DISCOUNT;
-  const maxBidHigh = evCiHigh * RISK_DISCOUNT;
+  const maxBidLow = evCiLow * MAX_BID_FRACTION;
+  const maxBidHigh = evCiHigh * MAX_BID_FRACTION;
 
   // Cap-aware max bid
   const evMaxBid = result.maxBid;
@@ -6058,9 +6088,9 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
           )}
         </div>
       </HelpTip>
-      <HelpTip active={helpMode} text="Max bid with 90% confidence interval. The range shows uncertainty from pot estimation and probability model disagreement. If bid is below the LOW end, it's a strong buy even in the worst case.">
+      <HelpTip active={helpMode} text="Your walk-away price: 115% of EV. In past auctions teams bought up to this price made money and teams bought above it did not. The range under it shows how far it could move while the pot is still a projection (and, in full mode, where the probability sources disagree).">
         <div style={styles.statCard}>
-          <div style={styles.statCardLabel}>Max Bid (85% EV)</div>
+          <div style={styles.statCardLabel}>Max Bid (115% EV)</div>
           <div style={styles.statCardValue}>{fmt(result.maxBid)}</div>
           <div style={{ fontSize: 10, color: "#64748b", fontFamily: "'DM Mono', monospace", marginTop: 2 }}>
             {fmt(maxBidLow)} – {fmt(maxBidHigh)}

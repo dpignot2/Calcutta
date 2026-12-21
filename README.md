@@ -235,7 +235,7 @@ Paid to a team knocked out by a buzzer-beater, split if there are several. Both 
 
 ```
 totalEV = sum(roundEVs) + womensEV + blowoutEV + heartbreakerEV
-maxBid  = totalEV × 0.85   (15% risk discount)
+maxBid  = totalEV × 1.15   (the walk-away price; see "Max bid" below)
 ```
 
 ---
@@ -250,7 +250,7 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 
 ### Team Analysis (per team)
 - **Expected Value** — Dollar EV from ensemble model
-- **Max Bid** — EV × 85% risk discount
+- **Max Bid** — EV × 115%, the walk-away price (see below)
 - **Win Championship %** — Blended title probability
 - **Breakeven Round** — Minimum round to recover purchase price, with probability
 - **Bonus EV** — Women's champion, blowout consolation and heartbreaker breakdown
@@ -259,8 +259,15 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Net Profile Adjustment** — Shows exact % impact on deep-run probability
 
 ### Verdict System
-- **Color-coded verdict bar** — GREAT VALUE / GOOD VALUE / FAIR PRICE / OVERPAYING / TOO RICH
+- **Color-coded verdict bar** — GREAT VALUE / GOOD VALUE / FAIR PRICE / FULL PRICE / OVER YOUR MAX / TOO RICH
 - **Visual position indicator** — Shows bid position between $0, EV, and max bid
+
+### Max bid (walk-away price)
+- **What it is** — 115% of a team's EV. The header shows it as **MAX**: green while the bid is at or under EV, yellow from EV up to the max, red past it (**OVER YOUR NUMBER**). The verdict reads FAIR PRICE up to EV, FULL PRICE from EV to the max, then OVER YOUR MAX
+- **Why 115%** — Each 2022–2026 auction in both rooms was replayed in 300 random sale orders, using the value the dashboard would have shown when each team sold (pot projected from last year's pot and the sales so far, bonuses included) and the payouts actually made. Teams bought at or under 115% of that value returned +10% in Jay's room and +18% in Danny's, and that group made money in 7 of the 8 auctions. Teams bought at 115–130% about broke even (+7%, −2%). Teams bought above 130% lost about half their price (−45%, −57%). The old max, 85% of EV, would have skipped the 85–115% band, which returned +15% (Jay) and +11% (Danny)
+- **It is a ceiling** — About 36 to 40 of the 64 teams a year sell at or under it. Opening bids and the price assumed for suggestions still start from 85% of EV
+- **Early in the auction the max is soft** — The max scales with the pot, and the pot is a projection until teams sell. The line under MAX shows the 90% range (for example `pot ±42% → max $125–$309`) and turns amber while that range is wider than the 15% margin. In the same replays the pot shown was within 15% of the final in 73% of cases after 4 sales, 92% after 10, 97% after 16 and 99% after 20. In Danny's 2026 auction the pot started at $11,000 and finished at $7,671: for the first eight sales every value on screen was 17–43% too high
+- **Limits** — Eight auctions, and the 115% line was chosen after looking at them. The returns by band move a lot from year to year
 
 ### Portfolio Management
 - **My Teams list** — All purchased teams with paid price, edge, and +/− display
@@ -298,7 +305,7 @@ For a room whose prices have been a better guide than a discount. It is off by d
 
 ### Suggestions Engine
 - **Multi-factor scoring** — Ranks unsold teams by:
-  1. EV per dollar at current max bid
+  1. EV per dollar at the target price (EV × 0.85, the price assumed when no bid is entered)
   2. Region diversification (penalizes concentration)
   3. Portfolio hedge value (MC simulation of marginal P(profit) impact)
   4. Market bias (live auction + historical seed pricing patterns)
@@ -307,7 +314,7 @@ For a room whose prices have been a better guide than a discount. It is off by d
 - **Smart tags** — NEW RGN, VEGAS ↑, HIGH EV, P(+) ↑, FLOOR ↑, BARGAIN, HEDGE ✓, 🏆 CHAMP, 📐 TRAP, 🎲 LOPSIDED, 🍀 LUCKY, 🔀 DISAGREE
 
 ### Budget Optimizer
-- **Greedy knapsack** — Given remaining budget, finds the set of teams with the most EV per dollar of *expected price* (this auction's seed pricing once some of the seed has sold, else the likely price below, else max bid)
+- **Greedy knapsack** — Given remaining budget, finds the set of teams with the most EV per dollar of *expected price* (this auction's seed pricing once some of the seed has sold, else the likely price below, else the target price)
 - **Region diversification** — Penalizes 2+ teams in same region
 - **Value floor** — Skips teams expected to sell at or above their EV
 

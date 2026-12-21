@@ -288,7 +288,7 @@ For a room whose prices have been a better guide than a discount. It is off by d
 
 - **What it does** — When a team's price is at or under 80% of what the room has usually paid for that seed (from the history file, scaled to the current pot), the dashboard shows **ROOM IS PASSING** instead of a value verdict, **GOING CHEAP** instead of a steal alert, and a caution note on the bidding strategy. Max bid stays a ceiling
 - **Room price** — With a history file loaded, the verdict bar always shows the bid as a share of the room's usual price for the seed, whether caution is on or not
-- **Why** — In Jay's five auctions (2022–2026), teams sold at or under 80% of the room's usual price for their seed lost money every year: 106 teams, about −28% overall (−40%, −29%, −12%, −19%, −56%). Same-seed teams picked at random do that badly about one time in ten, so this is suggestive rather than proven. In Danny's 2023–2025 auctions the same teams returned +17%, so it is off there
+- **Why** — In Jay's six auctions (2021–2026), teams sold at or under 80% of the room's usual price for their seed lost money every year: 114 teams, about −21% overall (−15%, −6%, −26%, −6%, −36%, −42%). Same-seed teams picked at random lose money in all six years about 6% of the time, and do this badly overall about 18% of the time, so this is suggestive rather than proven. In Danny's 2023–2026 auctions the same teams returned +11%, so it is off there
 - **Limits** — It needs a history file, and "usual price" assumes payout rules like the history years. It does not find bargains; it stops the dashboard calling a discounted team one
 
 ### Suggestions Engine

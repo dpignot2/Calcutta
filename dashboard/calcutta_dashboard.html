@@ -439,8 +439,9 @@ function bracketAdjustedRates(team, regionTeams, allRegions) {
  * Returns { mean, std, ciLow, ciHigh, shareSold } — shareSold is the expected
  * share of the pot held by the teams sold so far.
  */
-// All three set from a backtest on the two groups' past auctions (2022-2025), replaying
-// each in shuffled order: the 90% range then held the final pot 89-97% of the time.
+// All three set from a backtest on the two groups' 2022-2025 auctions, replaying each in
+// shuffled order. Rechecked on all their auctions (2021-2026 and 2023-2026): the 90%
+// range held the final pot 90-97% of the time.
 // The prior is deliberately loose — one group's pot grew 57% and 70% year over year.
 const POT_PRIOR_CV = 0.50;       // uncertainty on the starting pot estimate from config
 const POT_PRICE_CV = 0.30;       // price noise around (pot × expected share), dollar-weighted
@@ -1365,8 +1366,8 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
 // ── Room caution ──
 // Some rooms price teams well. When such a room lets a team go for far less than it
 // usually pays for that seed, the team has more often been weak than a bargain: in one
-// group's five auctions (2022-2026), teams sold at or under 80% of the room's usual
-// price for their seed lost money every year, about 28% overall. With the caution
+// group's six auctions (2021-2026), teams sold at or under 80% of the room's usual
+// price for their seed lost money every year, about 21% overall. With the caution
 // setting on, the dashboard says so instead of calling the price a bargain.
 // "Usual price" comes from the history file, so it assumes payout rules like past years.
 const ROOM_DISCOUNT_CAUTION = 0.80;

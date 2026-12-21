@@ -470,6 +470,38 @@ const POT_PRIOR_CV = 0.50;       // uncertainty on the starting pot estimate fro
 const POT_PRICE_CV = 0.30;       // price noise around (pot × expected share), dollar-weighted
 const POT_LONGSHOT_BLEND = 0.10; // slice of the pot assumed to split equally across teams
 
+/**
+ * This room's past pots, from the history file, and a cautious starting pot:
+ * the lower of last year's pot and the average of the last three.
+ *
+ * Nothing predicts a room's pot well before the auction (Danny's went $4,001,
+ * $6,299, $10,697, $7,671). Starting from last year's pot was more than 15% too
+ * high in 1 of 8 past auctions (by 39%: every value on screen was inflated for
+ * the first eight sales); the cautious start never was. Its cost is starting
+ * low in years the room grows, which corrects as soon as teams sell.
+ *
+ * Returns null without at least one full year (60+ teams) of history.
+ */
+const POT_START_WARN = 1.15; // warn when the starting pot is this far above the cautious start
+function roomPotHistory(records) {
+  if (!records || !records.length) return null;
+  const byYear = {};
+  for (const r of records) {
+    if (!(r.price > 0)) continue;
+    if (!byYear[r.year]) byYear[r.year] = { year: r.year, pot: 0, teams: 0 };
+    byYear[r.year].pot += r.price;
+    byYear[r.year].teams++;
+  }
+  // A year with only part of the field listed would understate the pot
+  const years = Object.values(byYear).filter((y) => y.teams >= 60).sort((a, b) => a.year - b.year);
+  if (!years.length) return null;
+  const pots = years.map((y) => y.pot);
+  const last = pots[pots.length - 1];
+  const recent = pots.slice(-3);
+  const avg3 = recent.reduce((t, v) => t + v, 0) / recent.length;
+  return { years, last, avg3, cautious: Math.round(Math.min(last, avg3)), high: Math.max(...pots), low: Math.min(...pots) };
+}
+
 function bayesianPotUpdate(priorMean, sold, allTeams, evShares) {
   const soldEntries = Object.entries(sold);
   const nSold = soldEntries.length;
@@ -2915,6 +2947,15 @@ function CalcuttaDashboard() {
   const payouts = payoutInfo.payouts;
   // Starting estimate of the pot (from config). A locked pot (potOverride) replaces the projection below.
   const basePot = useMemo(() => bracket?.pot_size || DEFAULT_POT_SIZE, [bracket]);
+  // This room's past pots (needs a history file) and whether the starting pot looks high against them
+  const roomPots = useMemo(() => roomPotHistory(seedHistory?.records), [seedHistory]);
+  const potStartHigh = !!(roomPots && !(potOverride > 0) && !bracket?.pot_start_checked
+    && basePot > roomPots.cautious * POT_START_WARN && Object.keys(sold).length < 8);
+  function setStartingPot(value) {
+    const nb = { ...bracket, pot_size: value, pot_start_checked: true };
+    setBracket(nb);
+    saveState({ bracket: nb });
+  }
 
   // Projected pot — Bayesian estimation
   // Compute EV shares first (pot-independent ratios for Bayesian observations)
@@ -4648,6 +4689,21 @@ function CalcuttaDashboard() {
           ⚠️ <strong>Check your payouts</strong> — {payoutInfo.warning}
         </div>
       )}
+      {/* Starting pot well above what this room's history supports */}
+      {potStartHigh && (
+        <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f59e0b", color: "#fed7aa", fontSize: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span>
+            ⚠️ <strong>Starting pot looks high</strong> — it is {fmt(basePot)}, and this room's past pots were {roomPots.years.map((y) => y.year + " " + fmt(y.pot)).join(", ")}.
+            Every value and max bid scales with it until teams sell.
+          </span>
+          <button
+            style={{ ...styles.smallBtn, background: "#f59e0b", color: "#1c1917", fontWeight: 700 }}
+            onClick={() => setStartingPot(roomPots.cautious)}
+            title="The lower of last year's pot and the average of the last three. In eight past auctions this start was never more than 15% too high; last year's pot alone was once, by 39%. If the room spends more, the projection rises as teams sell."
+          >Start at {fmt(roomPots.cautious)}</button>
+          <button style={styles.smallBtn} onClick={() => setStartingPot(basePot)} title="Keep your number and hide this message">Keep {fmt(basePot)}</button>
+        </div>
+      )}
 
       {/* Live-feed names that match no team */}
       {unmatchedFeed.length > 0 && (
@@ -4806,6 +4862,20 @@ function CalcuttaDashboard() {
                             {potUnsettled ? "⚠️ " : ""}pot ±{Math.round(potSwing * 100)}% → max {fmt(maxB * potLo / projectedPot)}–{fmt(maxB * potHi / projectedPot)}
                           </div>
                         )}
+                        {refBid > 0 && maxB > 0 && potSwing >= 0.03 && (() => {
+                          // The final pot at which this bid is exactly the max (the max scales with the pot)
+                          const needPot = refBid / maxB * projectedPot;
+                          const reached = roomPots ? roomPots.years.filter((y) => y.pot >= needPot).length : null;
+                          const needColor = needPot <= potLo ? "#22c55e" : needPot > potHi ? "#ef4444" : "#f59e0b";
+                          return (
+                            <div
+                              style={{ fontSize: 10, fontWeight: 700, fontFamily: "'DM Mono', monospace", color: needColor }}
+                              title={"This bid is at or under your max only if the final pot reaches " + fmt(needPot) + ". The pot is projected at " + fmt(projectedPot) + " (90% range " + fmt(potLo) + "–" + fmt(potHi) + ")." + (roomPots ? " This room's past pots: " + roomPots.years.map((y) => y.year + " " + fmt(y.pot)).join(", ") + "." : "") + " Green = fine even at the low end of the range, amber = depends on the pot, red = over even at the high end."}
+                            >
+                              bid needs a {fmt(needPot)}+ pot{reached != null ? " · room hit that " + reached + " of " + roomPots.years.length + " yrs" : ""}
+                            </div>
+                          );
+                        })()}
                         {refBid > maxB && (
                           <div style={{ fontSize: 11, fontWeight: 800, color: "#ef4444" }}>OVER YOUR NUMBER — let it go</div>
                         )}
@@ -5194,6 +5264,18 @@ function CalcuttaDashboard() {
                 <div style={styles.pStatRow}>
                   <span title="Share of the final pot the teams sold so far were expected to bring in">Expected share sold</span>
                   <span style={styles.mono}>{(potEstimate.shareSold * 100).toFixed(0)}%</span>
+                </div>
+              )}
+              {roomPots && (
+                <div style={{ fontSize: 10, color: "#64748b", marginTop: 4 }} title="Pots from your history file. The projection starts from the starting pot and moves toward what the sales imply as teams sell.">
+                  Started at {fmt(basePot)} · past pots {roomPots.years.slice(-4).map((y) => "'" + String(y.year).slice(-2) + " " + fmt(y.pot)).join(" · ")}
+                  {!potEstimate.locked && Object.keys(sold).length < 8 && Math.round(basePot) !== roomPots.cautious && (
+                    <button
+                      style={{ ...styles.smallBtn, marginLeft: 6, padding: "1px 6px", fontSize: 10 }}
+                      onClick={() => setStartingPot(roomPots.cautious)}
+                      title="Start from the lower of last year's pot and the average of the last three"
+                    >start at {fmt(roomPots.cautious)}</button>
+                  )}
                 </div>
               )}
               {/* Manual pot lock */}

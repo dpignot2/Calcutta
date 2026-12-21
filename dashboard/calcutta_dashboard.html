@@ -87,7 +87,7 @@ const WINNERS_PER_ROUND = [32, 16, 8, 4, 2, 1];
 // Payouts are PER-WINNER fractions of the pot. pot × frac = payout for one winner in that round.
 // Configs written as per-round shares are converted by normalizePayouts() below.
 const DEFAULT_PAYOUTS = { R64: 0.0075, R32: 0.0134, "Sweet 16": 0.0225, "Elite 8": 0.035, "Final Four": 0.0525, Championship: 0.07 };
-// Bonuses are fractions of the pot. Heartbreaker not modeled (random, can't predict who gets it).
+// Bonuses are fractions of the pot. See computeBlowoutProbabilities() and heartbreakerShare().
 const DEFAULT_BONUSES = { womens_champ: 0.01, biggest_blowout: 0.02, heartbreaker: 0 };
 const DEFAULT_POT_SIZE = 5000;
 const DEFAULT_CAP = 0;
@@ -190,68 +190,119 @@ function buildPayoutTable(pot, payouts, share = 1) {
   return table;
 }
 
-// Expected margin of victory in R64 games by seed matchup (points)
-const R64_EXPECTED_MARGINS = {
-  "1,16": 22.0, "2,15": 17.0, "3,14": 14.0, "4,13": 11.0,
-  "5,12": 5.5, "6,11": 4.5, "7,10": 3.5, "8,9": 1.5,
+// First-round margins by seed matchup, from 1,312 tournament games (1985-2026):
+// the better seed's average margin and its standard deviation, in points.
+const R64_MARGIN_BY_SEED = {
+  1: [24.8, 12.6], 2: [16.8, 10.7], 3: [12.1, 10.6], 4: [9.3, 11.7],
+  5: [4.7, 11.5], 6: [2.6, 11.2], 7: [2.6, 10.9], 8: [-0.9, 11.9],
 };
+// With ratings on both sides: expected margin = RATING_POINTS_PER_GAP x rating gap, give or
+// take RATING_MARGIN_SD points (fitted to 190 first-round games, 2021-2026, Selection Sunday ratings).
+const RATING_POINTS_PER_GAP = 0.76;
+const RATING_MARGIN_SD = 11.8;
+
+function normPdf(z) { return Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI); }
+function normCdf(z) { // Abramowitz & Stegun 26.2.17, error under 1e-7
+  if (z < -8) return 0;
+  if (z > 8) return 1;
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail = normPdf(z) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - tail : tail;
+}
+function normInv(p) { // bisection: plenty accurate for these uses
+  let lo = -8, hi = 8;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (normCdf(mid) < p) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
 
 /**
- * Compute P(team loses by biggest R64 blowout) for all teams.
- * The blowout bonus is a CONSOLATION PRIZE — it goes to the team
- * that LOSES by the largest margin in R64.
+ * P(each team gets the biggest-blowout bonus) — a consolation prize for the team
+ * that LOSES its first-round game by the most points.
  *
- * Model: Among all 32 R64 games, the loser of each game suffers some
- * expected margin of defeat. The game with the largest expected margin
- * is most likely to produce the biggest blowout.
- *
- * P(biggest blowout) = P(loses R64) × P(biggest margin | loses).
- * P(biggest margin) uses softmax over margin² (emphasizes large gaps).
- *
- * 16-seeds facing 1-seeds have ~99% chance of losing by ~22 points,
- * making them the most likely blowout bonus recipients.
+ * Each first-round game's margin is modelled as normal: the mean comes from the
+ * rating gap when both teams have ratings, otherwise from that seed matchup's
+ * history, and the spread is what real games show. A team gets the bonus when
+ * it loses and its margin of defeat beats every other game's. In 41 tournaments a
+ * 16-seed got it 71% of the time; this gives the four 16-seeds about 70% (the
+ * previous margin-squared rule gave them 45% and overrated 13-15 seeds).
  */
 function computeBlowoutProbabilities(allTeams) {
   const bySeedRegion = {};
   for (const t of allTeams) bySeedRegion[`${t.region},${t.seed}`] = t;
-
   const regions = [...new Set(allTeams.map((t) => t.region))];
   const R64_MATCHUPS_LIST = [[1,16],[8,9],[5,12],[4,13],[6,11],[3,14],[7,10],[2,15]];
+  const hasRating = (t) => t.rating != null && t.rating !== 0;
 
-  // Collect (losingTeamName, P(loses R64), expectedMarginOfDefeat) for each side
-  const gameData = [];
+  const games = [];
   for (const region of regions) {
     for (const [hi, lo] of R64_MATCHUPS_LIST) {
       const hiTeam = bySeedRegion[`${region},${hi}`];
       const loTeam = bySeedRegion[`${region},${lo}`];
       if (!hiTeam || !loTeam) continue;
-
-      let pHiWins, margin;
-      if (hiTeam.rating != null && hiTeam.rating !== 0 && loTeam.rating != null && loTeam.rating !== 0) {
-        pHiWins = winProbability(effectiveRating(hiTeam), effectiveRating(loTeam));
-        margin = Math.abs(hiTeam.rating - loTeam.rating) * 0.7;
-      } else {
-        pHiWins = historicalMatchupRate(hi, lo);
-        margin = R64_EXPECTED_MARGINS[`${hi},${lo}`] || Math.max(0.5, (lo - hi) * 1.2);
-      }
-
-      // Low seed (underdog) loses → large margin expected (the typical blowout)
-      gameData.push({ name: loTeam.name, pLose: pHiWins, margin });
-      // High seed (favorite) loses in upset → small margin expected
-      gameData.push({ name: hiTeam.name, pLose: 1 - pHiWins, margin: Math.max(1.0, margin * 0.3) });
+      const [mu, sd] = hasRating(hiTeam) && hasRating(loTeam)
+        ? [RATING_POINTS_PER_GAP * (hiTeam.rating - loTeam.rating), RATING_MARGIN_SD]
+        : (R64_MARGIN_BY_SEED[hi] || [Math.max(0.5, (lo - hi) * 1.2), 11.5]);
+      games.push({ hiTeam, loTeam, mu, sd });
     }
   }
+  if (!games.length) return {};
 
-  // Softmax over margin² weighted by P(lose)
-  const totalWeighted = gameData.reduce((s, g) => s + g.pLose * g.margin * g.margin, 0);
-  if (totalWeighted <= 0) return {};
-
+  // Integrate over the size of the blowout x: P(this game's loser loses by x, every other game is closer)
+  const STEP = 0.25, MAX = 140;
+  const grid = [];
+  for (let x = STEP / 2; x < MAX; x += STEP) grid.push(x);
+  const closer = grid.map((x) => games.map((g) => normCdf((x - g.mu) / g.sd) - normCdf((-x - g.mu) / g.sd)));
   const probs = {};
-  for (const g of gameData) {
-    probs[g.name] = (probs[g.name] || 0) + (g.pLose * g.margin * g.margin) / totalWeighted;
-  }
+  games.forEach((g, gi) => {
+    let pLo = 0, pHi = 0;
+    grid.forEach((x, xi) => {
+      const row = closer[xi];
+      let others = 1;
+      for (let j = 0; j < games.length && others > 0; j++) if (j !== gi) others *= row[j];
+      if (others <= 0) return;
+      pLo += (normPdf((x - g.mu) / g.sd) / g.sd) * others * STEP;   // favourite wins by x: underdog loses by x
+      pHi += (normPdf((-x - g.mu) / g.sd) / g.sd) * others * STEP;  // upset by x: favourite loses by x
+    });
+    probs[g.loTeam.name] = (probs[g.loTeam.name] || 0) + pLo;
+    probs[g.hiTeam.name] = (probs[g.hiTeam.name] || 0) + pHi;
+  });
+  const total = Object.values(probs).reduce((sum, p) => sum + p, 0);
+  if (total > 0) for (const k of Object.keys(probs)) probs[k] /= total;
   return probs;
 }
+
+// Heartbreaker bonus: paid to a team knocked out by a buzzer-beater, split if there are
+// several. Jay's room has paid it every year since adding it (4 times in 2024-2026) and
+// Danny's in 2025 and 2026, so about one a tournament. About 11 tournament games a year
+// are decided by 3 points or fewer (1985-2024).
+const BUZZER_BEATERS_PER_TOURNAMENT = 1.0;
+const CLOSE_GAMES_PER_TOURNAMENT = 11.1;
+const CLOSE_GAME_POINTS = 3.5; // "3 or fewer" for whole-point margins
+
+/**
+ * A team's expected share of the heartbreaker bonus. For each round: the chance it
+ * loses that game by 3 or fewer, using the margin implied by its chance of winning
+ * the game and the spread of real margins. That is scaled so a field averages
+ * BUZZER_BEATERS_PER_TOURNAMENT, and discounted for years with none or with a split.
+ */
+function heartbreakerShare(finalProbs) {
+  const sd = RATING_MARGIN_SD;
+  let closeLosses = 0, reach = 1;
+  for (let r = 0; r < 6 && reach > 1e-9; r++) {
+    const win = Math.min(reach, finalProbs[r] || 0);
+    const pWin = Math.min(0.999, Math.max(0.001, win / reach));
+    const mu = sd * normInv(pWin);                // expected margin implied by the chance of winning
+    const pLoseGame = normCdf(-mu / sd);
+    const closeIfLost = (pLoseGame - normCdf((-CLOSE_GAME_POINTS - mu) / sd)) / pLoseGame;
+    closeLosses += (reach - win) * closeIfLost;
+    reach = win;
+  }
+  const lambda = BUZZER_BEATERS_PER_TOURNAMENT;
+  return closeLosses * (lambda / CLOSE_GAMES_PER_TOURNAMENT) * (1 - Math.exp(-lambda)) / lambda;
+}
+
+// Labels for the bonus lines in the page
+const BONUS_LABELS = { womens_champ: ["👩", "Women's Champ"], biggest_blowout: ["😵", "Biggest Blowout"], heartbreaker: ["💔", "Heartbreaker"] };
 
 // ============================================================
 // FORMAT HELPERS
@@ -861,6 +912,11 @@ function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs
     const bEv = blowoutProb * pot * bonuses.biggest_blowout;
     bonusEvs.biggest_blowout = bEv;
     bonusEv += bEv;
+  }
+  if (bonuses.heartbreaker) {
+    const hEv = heartbreakerShare(finalProbs) * pot * bonuses.heartbreaker;
+    bonusEvs.heartbreaker = hEv;
+    bonusEv += hEv;
   }
 
   totalEv += bonusEv;
@@ -5782,13 +5838,13 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
         )}
       </div>
       </HelpTip>
-      <HelpTip active={helpMode} text="Extra EV from bonus payouts (women's champion, biggest blowout). These are separate from round payouts and can add meaningful value to cheap teams.">
+      <HelpTip active={helpMode} text="Extra EV from bonus payouts: women's champion, biggest first-round blowout (most of it goes to 16-seeds) and heartbreaker (a loss on a buzzer-beater). These are separate from round payouts and can add meaningful value to cheap teams.">
         <div style={styles.statCard}>
           <div style={styles.statCardLabel}>Bonus EV</div>
           <div style={styles.statCardValue}>{fmt(result.bonusEv)}</div>
           <div style={styles.statCardSub}>
             {Object.entries(result.bonusEvs).map(([k, v]) => (
-              <span key={k} style={{ marginRight: 8 }}>{k === "womens_champ" ? "👩" : "😵"} {fmt(v)}</span>
+              <span key={k} style={{ marginRight: 8 }} title={(BONUS_LABELS[k] || ["", k])[1]}>{(BONUS_LABELS[k] || ["🎁"])[0]} {fmt(v)}</span>
             ))}
           </div>
         </div>
@@ -6105,7 +6161,7 @@ function RoundsTab({ result, bid, pot, payouts, bonuses }) {
       {/* Bonus rows */}
       {Object.entries(result.bonusEvs).map(([k, v]) => (
         <div key={k} style={styles.roundsRow}>
-          <span style={{ flex: 2, fontStyle: "italic" }}>🎁 {k === "womens_champ" ? "Women's Champ" : "Biggest Blowout"}</span>
+          <span style={{ flex: 2, fontStyle: "italic" }}>🎁 {(BONUS_LABELS[k] || ["", k])[1]}</span>
           <span style={{ flex: 1 }} />
           <span style={{ flex: 1 }} />
           <span style={{ ...styles.mono, flex: 1, textAlign: "right" }}>{fmt(v)}</span>

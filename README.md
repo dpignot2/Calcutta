@@ -220,16 +220,19 @@ Only schools with women's tournament contenders get non-zero values.
 **Biggest Blowout Bonus** (`bonus_biggest_blowout`)
 This is a **consolation prize** — it goes to the team that **LOSES** by the largest margin in Round of 64.
 
-The model computes P(team suffers biggest blowout) using:
-- P(loses R64) × expected margin of defeat²
-- Softmax across all 32 R64 games
-- 16-seeds facing 1-seeds dominate (99% chance of losing by ~22 points)
-- Makes 16-seeds worth $10–14 instead of ~$0.05
+Each first-round game's margin is modelled as normal: the expected margin comes from the rating gap when both teams have ratings (0.76 points per rating point, fitted to 2021–2026 games), otherwise from that seed matchup's history (1985–2026), with the spread real games show (about 11–12 points). A team gets the bonus when it loses and its margin of defeat beats every other game's.
+
+- A 16-seed got this bonus in 29 of 41 tournaments (71%); the model gives the four 16-seeds about 70%
+- With ratings, the weakest 16-seed against the strongest 1-seed is the favourite: in 2026 Prairie View A&M/Lehigh was valued at about $48 of a $244 bonus (Jay's room), and won it
+- Counted this way, 16-seeds sell for about what they are worth in both rooms; 13–15 seeds are the overpriced long shots
+
+**Heartbreaker Bonus** (`bonus_heartbreaker`)
+Paid to a team knocked out by a buzzer-beater, split if there are several. Both groups have paid it about once a tournament since adding it. For each round the model takes the chance a team loses that game by 3 points or fewer (about 11 such games a tournament), scales that to one buzzer-beater a tournament, and allows for years with none. It is worth only a few dollars per team, so it barely moves any bid.
 
 ### Stage 5: Final EV
 
 ```
-totalEV = sum(roundEVs) + womensEV + blowoutEV
+totalEV = sum(roundEVs) + womensEV + blowoutEV + heartbreakerEV
 maxBid  = totalEV × 0.85   (15% risk discount)
 ```
 
@@ -248,7 +251,7 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Max Bid** — EV × 85% risk discount
 - **Win Championship %** — Blended title probability
 - **Breakeven Round** — Minimum round to recover purchase price, with probability
-- **Bonus EV** — Women's champion + blowout consolation breakdown
+- **Bonus EV** — Women's champion, blowout consolation and heartbreaker breakdown
 - **Round-by-Round Probabilities** — Bar chart with cumulative payout at each round
 - **KenPom Profile Badges** — Championship profile, trapezoid, balance, luck, disagreement
 - **Net Profile Adjustment** — Shows exact % impact on deep-run probability

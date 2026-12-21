@@ -358,7 +358,7 @@ function historicalMatchupRate(seedA, seedB) {
  * computes weighted win prob using opponent ratings or seed matchup rates.
  * For F4/Championship: uses top teams from other regions.
  *
- * Blends 60% bracket-specific / 40% historical to avoid over-rotating
+ * Blends 80% bracket-specific / 20% historical (BRACKET_WEIGHT) to avoid over-rotating
  * on single-matchup variance.
  */
 function bracketAdjustedRates(team, regionTeams, allRegions) {
@@ -367,7 +367,10 @@ function bracketAdjustedRates(team, regionTeams, allRegions) {
   for (const t of regionTeams) bySeed[t.seed] = t;
 
   const hasRatings = regionTeams.every(t => t.rating != null && t.rating !== 0);
-  const BRACKET_WEIGHT = 0.40; // Calibrated: historical seed rates outperform logistic model (2022-2025 backtest)
+  // Weight on the opponent-by-opponent model vs the seed table. 0.80 predicted round-by-round
+  // results better than 0.40 on 12 of 16 tournaments (2010-2019 and 2021-2026, seed table built
+  // only from earlier years), including 8 of the 10 held out from choosing it.
+  const BRACKET_WEIGHT = 0.80;
 
   // Compute historical conditional win probs
   const histCond = [hist[0]];

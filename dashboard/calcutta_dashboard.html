@@ -109,7 +109,8 @@ const STORAGE_KEY = "calcutta-auction-state";
  * config that is a few percent over is refused rather than divided down.
  *
  * Per-round shares that already add up to ~100% leave no room for bonuses, so
- * they are treated as shares of what is left after the bonuses are paid.
+ * they are treated as shares of what is left after the bonuses are paid. The
+ * same goes for per-winner amounts whose rounds add up to exactly 100%.
  *
  * Returns { payouts (per-winner, in ROUND_NAMES order), mode, roundTotal,
  * bonusTotal, total, scaledForBonuses, error, warning }.
@@ -117,6 +118,10 @@ const STORAGE_KEY = "calcutta-auction-state";
  * config loads but pays out less than PAYOUT_LOW_WARNING of the pot.
  */
 const PAYOUT_LOW_WARNING = 0.85;
+// Per-winner rounds within this of exactly 100% of the pot are read as "rounds
+// get what is left after the bonuses" (kept tight so a config a few percent
+// over is still refused rather than quietly scaled).
+const ROUNDS_FULL_POT_TOLERANCE = 0.005;
 
 function normalizePayouts(rawPayouts, rawBonuses) {
   const PAYOUT_TOLERANCE = 0.02; // rounding slack on "adds up to 100%"
@@ -154,6 +159,15 @@ function normalizePayouts(rawPayouts, rawBonuses) {
         scaledForBonuses = true;
       }
       perWinner = raw.map((f, i) => (f * scale) / WINNERS_PER_ROUND[i]);
+    } else if (Math.abs(asPerWinner - 1) <= ROUNDS_FULL_POT_TOLERANCE && bonusTotal > 0 && bonusTotal < 1) {
+      // Per-winner amounts whose rounds alone hand out exactly the whole pot, with
+      // bonuses on top: as with per-round shares that add up to 100%, the bonuses
+      // come off the top. (Jay's room pays 0.75% of the pot per first-round win with
+      // 5% in bonuses; a config written as 25.26% / 32 = 0.0078947 is 5% too high.)
+      mode = "per-winner";
+      scaledForBonuses = true;
+      const scale = (1 - bonusTotal) / asPerWinner;
+      perWinner = raw.map((f) => f * scale);
     } else if (perRoundFits) {
       mode = "invalid";
       error = "Payouts and bonuses add up to " + Math.round(perWinnerTotal * 100) + "% of the pot, which is more than the whole pot. "
@@ -1004,6 +1018,22 @@ function computeTeamAnalysis(team, pot, payouts, bonuses, allTeams, blowoutProbs
   };
 }
 
+/**
+ * Analyses for the whole field, keyed by team name.
+ *
+ * Round probabilities are already consistent across the field: getFieldModel
+ * normalizes them so every game, region and the title has exactly one winner
+ * (32/16/8/4/2/1 teams per round), which keeps the field's EV at the pot
+ * instead of over-counting deep rounds. No further rescaling is needed here.
+ */
+function computeAllTeamAnalyses(allTeams, pot, payouts, bonuses, blowoutProbs) {
+  const res = {};
+  for (const t of allTeams) {
+    res[t.name] = computeTeamAnalysis(t, pot, payouts, bonuses, allTeams, blowoutProbs);
+  }
+  return res;
+}
+
 function breakEvenRound(price, pot, probs, payouts, bonuses) {
   const winLabels = ["Win R64", "Win R32", "Win S16", "Win E8", "Win F4", "Win Final"];
   let cumPayout = 0;
@@ -1017,11 +1047,18 @@ function breakEvenRound(price, pot, probs, payouts, bonuses) {
 }
 
 /**
- * Estimate what a team will sell for based on seed pricing history + brand premium.
+ * Estimate what a team will sell for: what the room usually pays for its seed
+ * (with the school's brand premium), mixed with the model's value.
  * Returns { expectedPrice, expectedEdge } where edge = EV - expectedPrice.
  * This is the key metric for queue decisions — raw EV doesn't matter,
  * only the gap between EV and what your group will actually pay.
+ *
+ * Rooms pay more for the better team within a seed, so the seed average alone
+ * misses. Over 2021-2026 the typical miss on a sale was 25% (Jay) and 27%
+ * (Danny) with the seed average, 19% and 22% with an even geometric mix of the
+ * seed average and the model's value (rounds + blowout bonus).
  */
+const PRICE_MODEL_WEIGHT = 0.5;
 function estimateSellingPrice(teamName, seed, ev, pot, seedAvgFrac, schoolPremiums) {
   if (!seedAvgFrac || !pot) return { expectedPrice: ev, expectedEdge: 0 };
   const baseFrac = seedAvgFrac[seed] || 0;
@@ -1029,6 +1066,10 @@ function estimateSellingPrice(teamName, seed, ev, pot, seedAvgFrac, schoolPremiu
   // Apply brand premium if available
   const bp = getSchoolBrandPremium(teamName, schoolPremiums);
   if (bp) expectedPrice *= (1 + bp.avgPremium);
+  // Mix in the model's value (geometric, so a 2x gap either way counts the same)
+  if (ev > 0 && expectedPrice > 0) {
+    expectedPrice = Math.exp((1 - PRICE_MODEL_WEIGHT) * Math.log(expectedPrice) + PRICE_MODEL_WEIGHT * Math.log(ev));
+  }
   // Floor at $5 (even 16-seeds sell for something)
   expectedPrice = Math.max(5, expectedPrice);
   return { expectedPrice: Math.round(expectedPrice), expectedEdge: Math.round(ev - expectedPrice) };
@@ -1591,7 +1632,71 @@ function simulateTournament(allTeams, nSims) {
     }
   }
 
+  SIM_BONUS_DRAWS.set(simMatrix, drawBonusRecipients(allTeams, simMatrix, nSims));
   return simMatrix;
+}
+
+/**
+ * Bonus outcomes for each simulated tournament, kept beside the sim matrix
+ * (keyed by it) so every portfolio scored on the same sims sees the same
+ * bonus results — "my portfolio" and "my portfolio + this team" differ only
+ * by the team, not by luck in the bonus draws.
+ *
+ *  - blowout: the team that loses its first game by the most. Drawn among
+ *    that sim's first-round losers, each weighted by its blowout probability
+ *    divided by its chance of losing that game, so over all sims each team
+ *    gets the bonus about as often as computeBlowoutProbabilities() says.
+ *  - womens: the women's champion, drawn from womens_win_prob (independent
+ *    of the men's games; -1 = a school with no men's team in the field).
+ *  - heartbreaker: each team's expected share. It is at most a few dollars a
+ *    team, so it is added at its expected value rather than drawn.
+ */
+const SIM_BONUS_DRAWS = new WeakMap();
+function drawBonusRecipients(allTeams, simMatrix, nSims) {
+  const names = allTeams.map((t) => t.name);
+  const index = {};
+  names.forEach((n, i) => { index[n] = i; });
+  const rows = names.map((n) => simMatrix[n]);
+
+  const blowProbs = allTeams.length >= 4 ? computeBlowoutProbabilities(allTeams) : {};
+  const weight = names.map((n, i) => {
+    let lost = 0;
+    for (let s = 0; s < nSims; s++) if (rows[i][s] === 0) lost++;
+    return lost > 0 ? (blowProbs[n] || 0) / (lost / nSims) : 0;
+  });
+  const blowout = new Int16Array(nSims).fill(-1);
+  for (let s = 0; s < nSims; s++) {
+    let total = 0;
+    for (let i = 0; i < names.length; i++) if (rows[i][s] === 0) total += weight[i];
+    if (total <= 0) continue;
+    let r = Math.random() * total;
+    for (let i = 0; i < names.length; i++) {
+      if (rows[i][s] !== 0 || weight[i] <= 0) continue;
+      r -= weight[i];
+      if (r <= 0) { blowout[s] = i; break; }
+    }
+  }
+
+  const womensProb = allTeams.map((t) => Math.max(0, Number(t.womens_win_prob) || 0));
+  const womens = new Int16Array(nSims).fill(-1);
+  if (womensProb.some((x) => x > 0)) {
+    for (let s = 0; s < nSims; s++) {
+      let r = Math.random();
+      for (let i = 0; i < names.length; i++) {
+        r -= womensProb[i];
+        if (r < 0) { womens[s] = i; break; }
+      }
+    }
+  }
+
+  const field = allTeams.length >= 4 ? getFieldModel(allTeams) : null;
+  const heartbreaker = new Float64Array(names.length);
+  names.forEach((n, i) => {
+    const m = field && field.get(n);
+    heartbreaker[i] = m ? heartbreakerShare(m.finalProbs) : 0;
+  });
+
+  return { index, blowout, womens, heartbreaker };
 }
 
 /**
@@ -1617,33 +1722,38 @@ function payoutForRoundsWon(roundsWon, pot, payouts, bonuses) {
  * whose cost and payout table are the sum of both positions — both ride on
  * the same tournament result.
  *
- * Each entry: { name, price (your cost), payoutTable (your $ for 0..6 wins), auction }.
+ * Bonuses (blowout, women's title, heartbreaker) are paid on the current
+ * auction's rules, so only current-auction shares collect them (bonusShare);
+ * a previous auction's portfolio file doesn't carry its bonus rules.
+ *
+ * Each entry: { name, price (your cost), payoutTable (your $ for 0..6 wins), auction, bonusShare }.
  */
 function buildPortfolioEntries({ myTeams, splitTeams, prevPortfolio, pot, payouts }) {
   const byName = new Map();
-  const add = (name, cost, table, auction) => {
+  const add = (name, cost, table, auction, bonusShare) => {
     const existing = byName.get(name);
     if (existing) {
       existing.price += cost;
       existing.payoutTable = existing.payoutTable.map((v, i) => v + table[i]);
+      existing.bonusShare += bonusShare;
     } else {
-      byName.set(name, { name, price: cost, payoutTable: table, auction });
+      byName.set(name, { name, price: cost, payoutTable: table, auction, bonusShare });
     }
   };
   for (const [name, price] of Object.entries(myTeams || {})) {
-    add(name, price, buildPayoutTable(pot, payouts, 1), "Current");
+    add(name, price, buildPayoutTable(pot, payouts, 1), "Current", 1);
   }
   for (const [name, info] of Object.entries(splitTeams || {})) {
     if (myTeams && myTeams[name]) continue; // full ownership recorded — same rule as the portfolio summary
     const share = info.share || 0.5;
-    add(name, info.price * share, buildPayoutTable(pot, payouts, share), "Current");
+    add(name, info.price * share, buildPayoutTable(pot, payouts, share), "Current", share);
   }
   for (const p of prevPortfolio || []) {
     const share = p.share || 1;
     const table = (p.payouts && p.potSize)
       ? buildPayoutTable(p.potSize, p.payouts, share)
       : buildPayoutTable(pot, payouts, share);
-    add(p.team, p.pricePaid * share, table, p.auction || "Previous");
+    add(p.team, p.pricePaid * share, table, p.auction || "Previous", 0);
   }
   return [...byName.values()];
 }
@@ -1657,6 +1767,11 @@ function buildPortfolioEntries({ myTeams, splitTeams, prevPortfolio, pot, payout
  * wins, already scaled by share — see buildPortfolioEntries) or `share`
  * (fraction owned, default 1) applied to the current auction's payouts.
  * `price` is always what YOU paid, i.e. already scaled by share.
+ *
+ * Bonuses come from the draws made with the sim matrix (drawBonusRecipients),
+ * paid at the current pot on the entry's bonusShare. An entry without
+ * bonusShare collects them on its share if it has no payoutTable (a
+ * current-auction team), and not at all otherwise.
  */
 function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonuses) {
   if (!teamEntries.length || !simMatrix) return null;
@@ -1669,6 +1784,21 @@ function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonu
   const entryPayoutTables = teamEntries.map(t => {
     if (t.payoutTable) return t.payoutTable;
     return buildPayoutTable(pot, payouts, t.share != null ? t.share : 1);
+  });
+
+  // Per-entry bonus dollars (same sims, same bonus winners for every portfolio)
+  const draws = SIM_BONUS_DRAWS.get(simMatrix);
+  const bon = bonuses || {};
+  const entryBonus = teamEntries.map(t => {
+    const share = t.bonusShare != null ? t.bonusShare : (t.payoutTable ? 0 : (t.share != null ? t.share : 1));
+    const idx = draws ? draws.index[t.name] : undefined;
+    if (!(share > 0) || idx === undefined) return null;
+    return {
+      idx,
+      blowout: pot * (bon.biggest_blowout || 0) * share,
+      womens: pot * (bon.womens_champ || 0) * share,
+      heartbreaker: pot * (bon.heartbreaker || 0) * share * draws.heartbreaker[idx],
+    };
   });
 
   // Sum per-sim payouts using the correlated sim matrix
@@ -1687,7 +1817,13 @@ function computePortfolioDistribution(teamEntries, simMatrix, pot, payouts, bonu
     for (let t = 0; t < teamEntries.length; t++) {
       const teamSims = simMatrix[teamEntries[t].name];
       const roundsWon = teamSims ? teamSims[s] : 0;
-      const p = entryPayoutTables[t][roundsWon];
+      let p = entryPayoutTables[t][roundsWon];
+      const b = entryBonus[t];
+      if (b) {
+        p += b.heartbreaker;
+        if (draws.blowout[s] === b.idx) p += b.blowout;
+        if (draws.womens[s] === b.idx) p += b.womens;
+      }
       totalPayout += p;
       perTeamTotals[t] += p;
       if (p > teamEntries[t].price) perTeamProfitCount[t]++;
@@ -1757,11 +1893,12 @@ function computeWhatifImpact(currentEntries, candidateName, candidatePrice, simM
   const tableOf = (e) => e.payoutTable || buildPayoutTable(pot, payouts, e.share != null ? e.share : 1);
   // Already own this team from another auction → one combined position, not two rows.
   const owned = currentEntries.find((e) => e.name === candidateName);
+  const bonusShareOf = (e) => (e.bonusShare != null ? e.bonusShare : (e.payoutTable ? 0 : (e.share != null ? e.share : 1)));
   const newEntries = owned
     ? currentEntries.map((e) => (e === owned
-        ? { ...e, price: e.price + candCost, payoutTable: tableOf(e).map((v, i) => v + candTable[i]) }
+        ? { ...e, price: e.price + candCost, payoutTable: tableOf(e).map((v, i) => v + candTable[i]), bonusShare: bonusShareOf(e) + 1 }
         : e))
-    : [...currentEntries, { name: candidateName, price: candCost, payoutTable: candTable }];
+    : [...currentEntries, { name: candidateName, price: candCost, payoutTable: candTable, bonusShare: 1 }];
 
   const currentDist = computePortfolioDistribution(currentEntries, simMatrix, pot, payouts, bonuses);
   const newDist = computePortfolioDistribution(newEntries, simMatrix, pot, payouts, bonuses);
@@ -2121,7 +2258,7 @@ const SAMPLE_HISTORY_CSV = `year,team,seed,price_paid,rounds_won,payout_received
 // DEFAULT BRACKET (compact — user can replace via JSON paste)
 // ============================================================
 
-const SAMPLE_BRACKET = {"pot_size":5000,"payouts":{"R64":0.025,"R32":0.05,"Sweet 16":0.1,"Elite 8":0.15,"Final Four":0.225,"Championship":0.45},"regions":{"South":[{"name":"Houston","seed":1,"rating":29.5,"womens_win_prob":0.0,"vegas_odds":500,"kenpom_probs":[0.99,0.89,0.72,0.56,0.38,0.23],"adj_o":118.5,"adj_d":89.0,"adj_o_rank":13,"adj_d_rank":7,"adj_t":66.2,"luck":0.018},{"name":"Marquette","seed":2,"rating":25.0,"womens_win_prob":0.0,"vegas_odds":3500},{"name":"Kentucky","seed":3,"rating":22.5,"womens_win_prob":0.0,"vegas_odds":8000,"womens_vegas_odds":4000},{"name":"Duke","seed":4,"rating":21.0,"womens_win_prob":0.0,"vegas_odds":15000,"womens_vegas_odds":4000},{"name":"Wisconsin","seed":5,"rating":19.5},{"name":"Texas Tech","seed":6,"rating":18.0},{"name":"Florida","seed":7,"rating":16.5},{"name":"Nebraska","seed":8,"rating":15.0},{"name":"Texas A&M","seed":9,"rating":14.5},{"name":"Colorado St","seed":10,"rating":13.0},{"name":"NC State","seed":11,"rating":12.0,"womens_vegas_odds":2000},{"name":"James Madison","seed":12,"rating":10.5},{"name":"Vermont","seed":13,"rating":6.0},{"name":"Oakland","seed":14,"rating":4.0},{"name":"W Kentucky","seed":15,"rating":1.0},{"name":"Longwood","seed":16,"rating":-4.0}],"East":[{"name":"UConn","seed":1,"rating":32.0,"vegas_odds":200,"kenpom_probs":[0.99,0.93,0.80,0.65,0.48,0.33],"adj_o":123.5,"adj_d":91.5,"adj_o_rank":1,"adj_d_rank":18,"adj_t":68.0,"luck":-0.012,"womens_vegas_odds":500},{"name":"Iowa St","seed":2,"rating":24.5,"vegas_odds":4000,"kenpom_probs":[0.93,0.72,0.46,0.28,0.15,0.07],"womens_vegas_odds":800},{"name":"Illinois","seed":3,"rating":23.0,"vegas_odds":8000},{"name":"Auburn","seed":4,"rating":21.5,"vegas_odds":12000,"kenpom_probs":[0.80,0.48,0.25,0.12,0.05,0.02],"adj_o":115.0,"adj_d":93.5,"adj_o_rank":28,"adj_d_rank":32,"adj_t":69.0,"luck":-0.048},{"name":"San Diego St","seed":5,"rating":19.0},{"name":"BYU","seed":6,"rating":17.5},{"name":"Washington St","seed":7,"rating":16.0},{"name":"FAU","seed":8,"rating":15.5},{"name":"Northwestern","seed":9,"rating":14.0},{"name":"Drake","seed":10,"rating":12.5},{"name":"Duquesne","seed":11,"rating":11.0},{"name":"Richmond","seed":12,"rating":9.5},{"name":"Morehead St","seed":13,"rating":5.5},{"name":"South Dakota St","seed":14,"rating":3.5},{"name":"Stony Brook","seed":15,"rating":0.5},{"name":"Wagner","seed":16,"rating":-5.0}],"Midwest":[{"name":"Purdue","seed":1,"rating":30.0,"vegas_odds":450,"kenpom_probs":[0.99,0.90,0.74,0.58,0.40,0.25],"adj_o":122.0,"adj_d":92.0,"adj_o_rank":2,"adj_d_rank":25,"adj_t":68.8,"luck":0.032},{"name":"Tennessee","seed":2,"rating":26.0,"vegas_odds":2500,"kenpom_probs":[0.94,0.74,0.50,0.33,0.19,0.10],"adj_o":112.5,"adj_d":86.5,"adj_o_rank":45,"adj_d_rank":2,"adj_t":64.5,"luck":0.008,"womens_vegas_odds":2500},{"name":"Creighton","seed":3,"rating":23.5,"vegas_odds":6500},{"name":"Kansas","seed":4,"rating":22.0,"vegas_odds":15000},{"name":"Gonzaga","seed":5,"rating":20.0},{"name":"South Carolina","seed":6,"rating":18.5,"womens_vegas_odds":250},{"name":"Texas","seed":7,"rating":17.0,"womens_vegas_odds":1500},{"name":"Utah St","seed":8,"rating":15.0},{"name":"TCU","seed":9,"rating":14.5},{"name":"Colorado","seed":10,"rating":13.5},{"name":"Oregon","seed":11,"rating":12.5},{"name":"McNeese","seed":12,"rating":10.0},{"name":"Samford","seed":13,"rating":5.0},{"name":"Akron","seed":14,"rating":3.0},{"name":"Montana St","seed":15,"rating":0.0},{"name":"Grambling","seed":16,"rating":-6.0}],"West":[{"name":"North Carolina","seed":1,"rating":28.5,"vegas_odds":900,"kenpom_probs":[0.99,0.87,0.68,0.50,0.32,0.18],"adj_o":119.0,"adj_d":90.5,"adj_o_rank":8,"adj_d_rank":12,"adj_t":73.5,"luck":0.005,"womens_vegas_odds":5000},{"name":"Arizona","seed":2,"rating":27.0,"vegas_odds":2000,"kenpom_probs":[0.95,0.78,0.55,0.37,0.22,0.12],"adj_o":117.5,"adj_d":90.5,"adj_o_rank":18,"adj_d_rank":10,"adj_t":66.8,"luck":-0.015},{"name":"Baylor","seed":3,"rating":24.0,"vegas_odds":6000,"womens_vegas_odds":2500},{"name":"Alabama","seed":4,"rating":22.5,"vegas_odds":12000,"adj_o":120.5,"adj_d":98.0,"adj_o_rank":3,"adj_d_rank":67,"adj_t":74.2,"luck":0.065},{"name":"Saint Mary's","seed":5,"rating":20.5},{"name":"Clemson","seed":6,"rating":19.0},{"name":"Dayton","seed":7,"rating":17.5},{"name":"Mississippi St","seed":8,"rating":16.0},{"name":"Michigan St","seed":9,"rating":15.5},{"name":"Nevada","seed":10,"rating":14.0},{"name":"New Mexico","seed":11,"rating":13.0},{"name":"Grand Canyon","seed":12,"rating":11.0},{"name":"Charleston","seed":13,"rating":6.5},{"name":"Colgate","seed":14,"rating":4.5},{"name":"Long Beach St","seed":15,"rating":1.5},{"name":"Howard","seed":16,"rating":-3.5}]},"bonuses":{"womens_champ":0.02,"biggest_blowout":0.01}};
+const SAMPLE_BRACKET = {"pot_size":5000,"payouts":{"R64":0.00076,"R32":0.00303,"Sweet 16":0.01213,"Elite 8":0.03638,"Final Four":0.10913,"Championship":0.4365},"regions":{"South":[{"name":"Houston","seed":1,"rating":29.5,"womens_win_prob":0.0,"vegas_odds":500,"kenpom_probs":[0.99,0.89,0.72,0.56,0.38,0.23],"adj_o":118.5,"adj_d":89.0,"adj_o_rank":13,"adj_d_rank":7,"adj_t":66.2,"luck":0.018},{"name":"Marquette","seed":2,"rating":25.0,"womens_win_prob":0.0,"vegas_odds":3500},{"name":"Kentucky","seed":3,"rating":22.5,"womens_win_prob":0.0,"vegas_odds":8000,"womens_vegas_odds":4000},{"name":"Duke","seed":4,"rating":21.0,"womens_win_prob":0.0,"vegas_odds":15000,"womens_vegas_odds":4000},{"name":"Wisconsin","seed":5,"rating":19.5},{"name":"Texas Tech","seed":6,"rating":18.0},{"name":"Florida","seed":7,"rating":16.5},{"name":"Nebraska","seed":8,"rating":15.0},{"name":"Texas A&M","seed":9,"rating":14.5},{"name":"Colorado St","seed":10,"rating":13.0},{"name":"NC State","seed":11,"rating":12.0,"womens_vegas_odds":2000},{"name":"James Madison","seed":12,"rating":10.5},{"name":"Vermont","seed":13,"rating":6.0},{"name":"Oakland","seed":14,"rating":4.0},{"name":"W Kentucky","seed":15,"rating":1.0},{"name":"Longwood","seed":16,"rating":-4.0}],"East":[{"name":"UConn","seed":1,"rating":32.0,"vegas_odds":200,"kenpom_probs":[0.99,0.93,0.80,0.65,0.48,0.33],"adj_o":123.5,"adj_d":91.5,"adj_o_rank":1,"adj_d_rank":18,"adj_t":68.0,"luck":-0.012,"womens_vegas_odds":500},{"name":"Iowa St","seed":2,"rating":24.5,"vegas_odds":4000,"kenpom_probs":[0.93,0.72,0.46,0.28,0.15,0.07],"womens_vegas_odds":800},{"name":"Illinois","seed":3,"rating":23.0,"vegas_odds":8000},{"name":"Auburn","seed":4,"rating":21.5,"vegas_odds":12000,"kenpom_probs":[0.80,0.48,0.25,0.12,0.05,0.02],"adj_o":115.0,"adj_d":93.5,"adj_o_rank":28,"adj_d_rank":32,"adj_t":69.0,"luck":-0.048},{"name":"San Diego St","seed":5,"rating":19.0},{"name":"BYU","seed":6,"rating":17.5},{"name":"Washington St","seed":7,"rating":16.0},{"name":"FAU","seed":8,"rating":15.5},{"name":"Northwestern","seed":9,"rating":14.0},{"name":"Drake","seed":10,"rating":12.5},{"name":"Duquesne","seed":11,"rating":11.0},{"name":"Richmond","seed":12,"rating":9.5},{"name":"Morehead St","seed":13,"rating":5.5},{"name":"South Dakota St","seed":14,"rating":3.5},{"name":"Stony Brook","seed":15,"rating":0.5},{"name":"Wagner","seed":16,"rating":-5.0}],"Midwest":[{"name":"Purdue","seed":1,"rating":30.0,"vegas_odds":450,"kenpom_probs":[0.99,0.90,0.74,0.58,0.40,0.25],"adj_o":122.0,"adj_d":92.0,"adj_o_rank":2,"adj_d_rank":25,"adj_t":68.8,"luck":0.032},{"name":"Tennessee","seed":2,"rating":26.0,"vegas_odds":2500,"kenpom_probs":[0.94,0.74,0.50,0.33,0.19,0.10],"adj_o":112.5,"adj_d":86.5,"adj_o_rank":45,"adj_d_rank":2,"adj_t":64.5,"luck":0.008,"womens_vegas_odds":2500},{"name":"Creighton","seed":3,"rating":23.5,"vegas_odds":6500},{"name":"Kansas","seed":4,"rating":22.0,"vegas_odds":15000},{"name":"Gonzaga","seed":5,"rating":20.0},{"name":"South Carolina","seed":6,"rating":18.5,"womens_vegas_odds":250},{"name":"Texas","seed":7,"rating":17.0,"womens_vegas_odds":1500},{"name":"Utah St","seed":8,"rating":15.0},{"name":"TCU","seed":9,"rating":14.5},{"name":"Colorado","seed":10,"rating":13.5},{"name":"Oregon","seed":11,"rating":12.5},{"name":"McNeese","seed":12,"rating":10.0},{"name":"Samford","seed":13,"rating":5.0},{"name":"Akron","seed":14,"rating":3.0},{"name":"Montana St","seed":15,"rating":0.0},{"name":"Grambling","seed":16,"rating":-6.0}],"West":[{"name":"North Carolina","seed":1,"rating":28.5,"vegas_odds":900,"kenpom_probs":[0.99,0.87,0.68,0.50,0.32,0.18],"adj_o":119.0,"adj_d":90.5,"adj_o_rank":8,"adj_d_rank":12,"adj_t":73.5,"luck":0.005,"womens_vegas_odds":5000},{"name":"Arizona","seed":2,"rating":27.0,"vegas_odds":2000,"kenpom_probs":[0.95,0.78,0.55,0.37,0.22,0.12],"adj_o":117.5,"adj_d":90.5,"adj_o_rank":18,"adj_d_rank":10,"adj_t":66.8,"luck":-0.015},{"name":"Baylor","seed":3,"rating":24.0,"vegas_odds":6000,"womens_vegas_odds":2500},{"name":"Alabama","seed":4,"rating":22.5,"vegas_odds":12000,"adj_o":120.5,"adj_d":98.0,"adj_o_rank":3,"adj_d_rank":67,"adj_t":74.2,"luck":0.065},{"name":"Saint Mary's","seed":5,"rating":20.5},{"name":"Clemson","seed":6,"rating":19.0},{"name":"Dayton","seed":7,"rating":17.5},{"name":"Mississippi St","seed":8,"rating":16.0},{"name":"Michigan St","seed":9,"rating":15.5},{"name":"Nevada","seed":10,"rating":14.0},{"name":"New Mexico","seed":11,"rating":13.0},{"name":"Grand Canyon","seed":12,"rating":11.0},{"name":"Charleston","seed":13,"rating":6.5},{"name":"Colgate","seed":14,"rating":4.5},{"name":"Long Beach St","seed":15,"rating":1.5},{"name":"Howard","seed":16,"rating":-3.5}]},"bonuses":{"womens_champ":0.02,"biggest_blowout":0.01}};
 
 // Simulated mid-auction state: ~30 teams sold with realistic prices
 // Sample sold data — randomized auction order (real Calcuttas draw teams randomly)
@@ -2440,6 +2577,13 @@ function CalcuttaDashboard() {
   const [stealAlerts, setStealAlerts] = useState([]);
   const [helpMode, setHelpMode] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
+  const [liveEverConnected, setLiveEverConnected] = useState(false); // for feed-loss banner
+  const [lastFeedAt, setLastFeedAt] = useState(null);                 // last message timestamp
+  // Chronological sale log — the undo stack. Object key order on `sold`
+  // breaks as an undo stack when the feed corrects a price or a team is
+  // unsold and re-sold; this is the authoritative event order.
+  const [saleEvents, setSaleEvents] = useState([]);
+  const [saleToast, setSaleToast] = useState(null); // {id, team, seed, price, isMine}
   const [liveSaleLog, setLiveSaleLog] = useState([]);
   const [liveCurrentItem, setLiveCurrentItem] = useState(null);
   const [liveBid, setLiveBid] = useState(0);
@@ -2560,6 +2704,11 @@ function CalcuttaDashboard() {
       if (prevSold[team] === price) return prevSold;
       return { ...prevSold, [team]: price };
     });
+    // Keep the chronological sale log (undo stack) in sync with feed sales
+    setSaleEvents((prev) => {
+      if (prev.some((ev) => ev.team === team && ev.price === price)) return prev;
+      return [...prev.filter((ev) => ev.team !== team), { team, price, isMine: !!isMine, ts: Date.now() }];
+    });
     if (isMine) {
       setMyTeams((prev) => {
         if (prev[team]) return prev;
@@ -2653,6 +2802,8 @@ function CalcuttaDashboard() {
       if (!msg || !msg.type) return;
 
       setLiveConnected(true);
+      setLiveEverConnected(true);
+      setLastFeedAt(Date.now());
       clearTimeout(pingTimeout);
       pingTimeout = setTimeout(() => setLiveConnected(false), 15000);
 
@@ -2710,29 +2861,47 @@ function CalcuttaDashboard() {
         return;
       }
 
-      if (msg.type === "sale" && msg.team && msg.price > 0) {
+      if (msg.type === "sale" && msg.team) {
+        // Feed values arrive as strings sometimes — a raw string price would
+        // string-concatenate into every dollar total and persist to storage.
+        const salePrice = parseFloat(msg.price);
+        if (!Number.isFinite(salePrice) || salePrice <= 0) return;
+        const buyer = typeof msg.buyer === "string" ? msg.buyer.trim() : "";
         if (!matched) {
           // Never record a sale under a name that isn't a team: the money would
           // count toward the pot while the real team still shows as unsold.
-          noteUnmatched("sale", msg.team, { price: msg.price, buyer: msg.buyer || null, isMine: !!msg.isMine });
+          noteUnmatched("sale", msg.team, { price: salePrice, buyer: buyer || null, isMine: !!msg.isMine });
           return;
         }
-        applyFeedSale(team, msg.price, msg.buyer, !!msg.isMine, true);
+        applyFeedSale(team, salePrice, buyer, !!msg.isMine, true);
       }
 
-      if (msg.type === "bidder_totals" && msg.bidders) {
-        // Use bracket team names in each bidder's list so lookups by team work
-        const bidders = {};
-        for (const [id, b] of Object.entries(msg.bidders)) {
-          const teamList = (b.teamList || []).map((t) => {
-            const r = resolveTeam(t.name);
-            return r.matched ? { ...t, name: r.name } : t;
-          });
-          bidders[id] = { ...b, teamList };
-          // Mark the user's own bidder entry if scraper provides myId
-          if (msg.myId && String(id) === String(msg.myId)) bidders[id].isMe = true;
+      if (msg.type === "bidder_totals" && msg.bidders && typeof msg.bidders === "object") {
+        const entries = Object.entries(msg.bidders);
+        // An empty payload usually means the scraper's poll failed or the API
+        // shape changed — don't wipe known bidder state with it.
+        if (entries.length === 0) return;
+        console.log("[Calcutta] Received bidder_totals:", entries.length, "bidders");
+        const clean = {};
+        for (const [id, b] of entries) {
+          if (!b || typeof b !== "object") continue;
+          // Numbers can arrive as strings; team names are mapped to bracket
+          // names so lookups by team work
+          const teamList = Array.isArray(b.teamList)
+            ? b.teamList.filter(Boolean).map((t) => {
+                const r = t.name ? resolveTeam(t.name) : { matched: false };
+                return { ...t, name: r.matched ? r.name : t.name, price: parseFloat(t.price) || 0 };
+              })
+            : [];
+          clean[id] = {
+            ...b,
+            spent: parseFloat(b.spent) || 0,
+            teams: parseInt(b.teams, 10) || 0,
+            teamList,
+            isMe: !!b.isMe || (msg.myId != null && String(id) === String(msg.myId)),
+          };
         }
-        setBidderTotals(bidders);
+        if (Object.keys(clean).length > 0) setBidderTotals(clean);
       }
 
       if (msg.type === "upcoming" && msg.teams) {
@@ -2751,8 +2920,17 @@ function CalcuttaDashboard() {
     } catch (e) {}
 
     // Mode 2: window.postMessage (cross-origin — used by AuctionPro scraper)
+    const TRUSTED_ORIGIN = /^https?:\/\/([a-z0-9-]+\.)*auctionpro\.co(:\d+)?$|^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
     function onPostMessage(event) {
-      // Accept from any origin (scraper runs on auctionpro.co)
+      // Only accept from AuctionPro or a local dev server — any window can
+      // post messages, and a fake sale would corrupt real-money state.
+      const trusted = TRUSTED_ORIGIN.test(event.origin) || event.origin === window.location.origin;
+      if (!trusted) {
+        if (event.data && event.data._calcutta) {
+          console.warn("[Calcutta] Ignored message from untrusted origin:", event.origin);
+        }
+        return;
+      }
       if (event.data && event.data._calcutta) {
         handleMessage(event.data);
       }
@@ -2792,8 +2970,7 @@ function CalcuttaDashboard() {
     if (!allTeams.length) return {};
     // EV shares are pot-independent: EVi/totalEV = f(probs,payouts) ratios
     // Compute with basePot just to get relative shares
-    const tempResults = {};
-    for (const t of allTeams) tempResults[t.name] = computeTeamAnalysis(t, basePot, payouts, bonuses, allTeams, blowoutProbs);
+    const tempResults = computeAllTeamAnalyses(allTeams, basePot, payouts, bonuses, blowoutProbs);
     const totalEv = Object.values(tempResults).reduce((s, r) => s + r.totalEv, 0);
     if (totalEv <= 0) return {};
     const shares = {};
@@ -2820,12 +2997,7 @@ function CalcuttaDashboard() {
   // Compute all EVs
   const results = useMemo(() => {
     if (!allTeams.length) return {};
-    const pot = projectedPot;
-    const res = {};
-    for (const t of allTeams) {
-      res[t.name] = computeTeamAnalysis(t, pot, payouts, bonuses, allTeams, blowoutProbs);
-    }
-    return res;
+    return computeAllTeamAnalyses(allTeams, projectedPot, payouts, bonuses, blowoutProbs);
   }, [allTeams, projectedPot, payouts, bonuses, blowoutProbs]);
 
   // Bracket-aware tournament simulation (correlated outcomes)
@@ -2870,6 +3042,7 @@ function CalcuttaDashboard() {
           if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
           if (typeof state.discountCaution === "boolean") setDiscountCaution(state.discountCaution);
           if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
+          if (Array.isArray(state.saleEvents)) setSaleEvents(state.saleEvents);
         }
         // Auto-load embedded previous portfolio (if not already loaded from saved state)
         if (!saved?.value || !JSON.parse(saved.value).prevPortfolio) {
@@ -2912,6 +3085,7 @@ function CalcuttaDashboard() {
         feedAliases: overrides.feedAliases !== undefined ? overrides.feedAliases : feedAliases,
         unmatchedFeed: overrides.unmatchedFeed !== undefined ? overrides.unmatchedFeed : unmatchedFeed,
         discountCaution: overrides.discountCaution !== undefined ? overrides.discountCaution : discountCaution,
+        saleEvents: overrides.saleEvents !== undefined ? overrides.saleEvents : saleEvents,
       };
       try {
         await (window.storage ? window.storage.set(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve());
@@ -2920,13 +3094,13 @@ function CalcuttaDashboard() {
         console.error("Failed to save state:", e);
       }
     },
-    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution]
+    [bracket, sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution, saleEvents]
   );
 
   // Auto-save on changes
   useEffect(() => {
     if (!loading && bracket) saveState();
-  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution, loading]);
+  }, [sold, myTeams, splitTeams, prevPortfolio, potOverride, budget, budgetCap, historyCSV, stealAlerts, bidderTotals, searchFilter, selectedTeam, activeTab, currentBid, tournamentResults, showPrevPortfolio, feedAliases, unmatchedFeed, discountCaution, saleEvents, loading]);
 
   // ============================================================
   // HANDLERS
@@ -2941,6 +3115,7 @@ function CalcuttaDashboard() {
       if (payoutCheck.mode === "invalid") throw new Error(payoutCheck.error);
       setBracket(data);
       setSold({});
+      setSaleEvents([]);
       setMyTeams({});
       setPotOverride(null);
       setUnmatchedFeed([]);
@@ -3049,30 +3224,35 @@ function CalcuttaDashboard() {
 
         const team = { name, seed };
 
+        // has(): treat "0" as a real value — `if (row.x)` drops legitimate
+        // zeros (e.g. luck = 0, or a 16-seed's kenpom_champ = 0, which used
+        // to silently discard ALL of that team's KenPom probabilities).
+        const has = (v) => v !== undefined && v !== null && String(v).trim() !== "";
+
         // Required
-        if (row.rating) team.rating = parseFloat(row.rating);
+        if (has(row.rating)) team.rating = parseFloat(row.rating);
 
         // Optional KenPom stats
-        if (row.adj_o) team.adj_o = parseFloat(row.adj_o);
-        if (row.adj_d) team.adj_d = parseFloat(row.adj_d);
-        if (row.adj_o_rank) team.adj_o_rank = parseInt(row.adj_o_rank);
-        if (row.adj_d_rank) team.adj_d_rank = parseInt(row.adj_d_rank);
-        if (row.adj_t) team.adj_t = parseFloat(row.adj_t);
-        if (row.luck) team.luck = parseFloat(row.luck);
+        if (has(row.adj_o)) team.adj_o = parseFloat(row.adj_o);
+        if (has(row.adj_d)) team.adj_d = parseFloat(row.adj_d);
+        if (has(row.adj_o_rank)) team.adj_o_rank = parseInt(row.adj_o_rank);
+        if (has(row.adj_d_rank)) team.adj_d_rank = parseInt(row.adj_d_rank);
+        if (has(row.adj_t)) team.adj_t = parseFloat(row.adj_t);
+        if (has(row.luck)) team.luck = parseFloat(row.luck);
 
         // Vegas
-        if (row.vegas_odds) team.vegas_odds = parseFloat(row.vegas_odds);
+        if (has(row.vegas_odds)) team.vegas_odds = parseFloat(row.vegas_odds);
 
         // KenPom round probabilities
         const kp = [row.kenpom_r64, row.kenpom_r32, row.kenpom_s16, row.kenpom_e8, row.kenpom_f4, row.kenpom_champ];
-        if (kp[0] && kp[5]) {
+        if (has(kp[0]) && has(kp[5])) {
           team.kenpom_probs = kp.map((v) => parseFloat(v) || 0);
         }
 
         // Women's tournament: either a win probability, or American odds. Odds are
         // converted to de-vigged probabilities when the team list is built.
-        if (row.womens_win_prob) team.womens_win_prob = parseFloat(row.womens_win_prob);
-        if (row.womens_vegas_odds) {
+        if (has(row.womens_win_prob)) team.womens_win_prob = parseFloat(row.womens_win_prob);
+        if (has(row.womens_vegas_odds)) {
           const womensOdds = parseFloat(row.womens_vegas_odds);
           if (Number.isFinite(womensOdds) && womensOdds !== 0) team.womens_vegas_odds = womensOdds;
         }
@@ -3104,6 +3284,7 @@ function CalcuttaDashboard() {
 
       setBracket(bracketData);
       setSold({});
+      setSaleEvents([]);
       setMyTeams({});
       setPotOverride(null);
       setUnmatchedFeed([]);
@@ -3134,10 +3315,19 @@ function CalcuttaDashboard() {
     if (!selectedTeam || !bidNum) return;
     const newSold = { ...sold, [selectedTeam]: bidNum };
     const newMy = isMine ? { ...myTeams, [selectedTeam]: bidNum } : myTeams;
+    const newEvents = [...saleEvents.filter((ev) => ev.team !== selectedTeam), { team: selectedTeam, price: bidNum, isMine, ts: Date.now() }];
     setSold(newSold);
     if (isMine) setMyTeams(newMy);
+    setSaleEvents(newEvents);
     setCurrentBid("");
-    saveState({ sold: newSold, myTeams: newMy });
+    saveState({ sold: newSold, myTeams: newMy, saleEvents: newEvents });
+
+    // Confirmation toast with undo — a mistyped price ($1200 for $120) used
+    // to scroll away instantly with no confirmation and no quick fix.
+    const rToast = results[selectedTeam];
+    const toastId = Date.now();
+    setSaleToast({ id: toastId, team: selectedTeam, seed: rToast?.team?.seed, price: bidNum, isMine });
+    setTimeout(() => setSaleToast((prev) => (prev && prev.id === toastId ? null : prev)), 10000);
 
     // Steal alert: fired when team sells for <60% of EV
     const r = results[selectedTeam];
@@ -3173,9 +3363,11 @@ function CalcuttaDashboard() {
   useEffect(() => {
     if (!bracket) return;
     function handleKey(e) {
-      // Don't intercept when typing in an input/textarea
+      // Don't intercept when typing in an input/textarea/select.
+      // SELECT matters: the Tournament tab is a column of <select>s — without
+      // this guard, pressing S/M/Z while entering results mutated auction state.
       const tag = e.target.tagName;
-      const isInput = tag === "INPUT" || tag === "TEXTAREA";
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target.isContentEditable;
 
       // / or Ctrl+K → focus search
       if ((e.key === "/" || (e.ctrlKey && e.key === "k")) && !isInput) {
@@ -3183,9 +3375,9 @@ function CalcuttaDashboard() {
         if (searchRef.current) searchRef.current.focus();
         return;
       }
-      // Escape → clear search, blur inputs
+      // Escape → clear search (only when in the search box or outside inputs), blur
       if (e.key === "Escape") {
-        setSearchFilter("");
+        if (!isInput || e.target === searchRef.current) setSearchFilter("");
         e.target.blur?.();
         return;
       }
@@ -3224,8 +3416,8 @@ function CalcuttaDashboard() {
         if (list[next]) setSelectedTeam(list[next].name);
         return;
       }
-      // 1-5 → switch tabs
-      if (e.key >= "1" && e.key <= "6" && !isInput && !e.ctrlKey) {
+      // 1-7 → switch tabs
+      if (e.key >= "1" && e.key <= "7" && !isInput && !e.ctrlKey) {
         const tabs = ["analysis", "impact", "rounds", "vegas", "cheatsheet", "bracket", "tournament"];
         const idx = parseInt(e.key) - 1;
         if (idx < tabs.length) { e.preventDefault(); setActiveTab(tabs[idx]); }
@@ -3233,20 +3425,45 @@ function CalcuttaDashboard() {
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [bracket, selectedTeam, allTeams, sold, showSoldInList, bidNum]);
+    // myTeams/results/splitTeams/saleEvents/roomContext must be deps: recordSale and
+    // undoLastSale close over them. Without them, pressing M after "Claim as
+    // mine" wrote a STALE myTeams snapshot and silently dropped the claim.
+  }, [bracket, selectedTeam, allTeams, sold, showSoldInList, bidNum, myTeams, results, splitTeams, saleEvents, roomContext]);
+
+  // Remove a team's purchase from the per-bidder spending tracker.
+  // Without this, unselling left the buyer's spent/teamList inflated and the
+  // cap/competition analysis drifted after every correction.
+  function removeFromBidderTotals(teamName) {
+    setBidderTotals((prev) => {
+      let changed = false;
+      const next = {};
+      for (const [id, b] of Object.entries(prev)) {
+        const entry = (b.teamList || []).find((t) => t.name === teamName);
+        if (entry) {
+          changed = true;
+          next[id] = {
+            ...b,
+            spent: Math.max(0, b.spent - entry.price),
+            teams: Math.max(0, b.teams - 1),
+            teamList: b.teamList.filter((t) => t.name !== teamName),
+          };
+        } else {
+          next[id] = b;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }
 
   function undoLastSale() {
-    const names = Object.keys(sold);
-    if (names.length === 0) return;
-    const last = names[names.length - 1];
-    const newSold = { ...sold };
-    delete newSold[last];
-    const newMy = { ...myTeams };
-    delete newMy[last];
-    setSold(newSold);
-    setMyTeams(newMy);
+    // Undo in true chronological order from the sale event log. Falls back
+    // to object key order only for states saved before the log existed.
+    const last = saleEvents.length > 0
+      ? saleEvents[saleEvents.length - 1].team
+      : Object.keys(sold).pop();
+    if (!last || !sold[last]) return;
+    unrecordSale(last);
     setSelectedTeam(last);
-    saveState({ sold: newSold, myTeams: newMy });
   }
 
   function unrecordSale(teamName) {
@@ -3255,9 +3472,18 @@ function CalcuttaDashboard() {
     delete newSold[teamName];
     const newMy = { ...myTeams };
     delete newMy[teamName];
+    // Clean up split entries too — an orphaned split kept polluting
+    // portfolio EV and cap spend after the team was unsold.
+    const newSplits = { ...splitTeams };
+    delete newSplits[teamName];
+    const newEvents = saleEvents.filter((ev) => ev.team !== teamName);
     setSold(newSold);
     setMyTeams(newMy);
-    saveState({ sold: newSold, myTeams: newMy });
+    setSplitTeams(newSplits);
+    setSaleEvents(newEvents);
+    removeFromBidderTotals(teamName);
+    setSaleToast((prev) => (prev && prev.team === teamName ? null : prev));
+    saveState({ sold: newSold, myTeams: newMy, splitTeams: newSplits, saleEvents: newEvents });
   }
 
   function toggleMine(teamName) {
@@ -3275,6 +3501,8 @@ function CalcuttaDashboard() {
 
   function resetAuction() {
     setSold({});
+    setSaleEvents([]);
+    setSaleToast(null);
     setMyTeams({});
     setSplitTeams({});
     setCurrentBid("");
@@ -3285,7 +3513,7 @@ function CalcuttaDashboard() {
     setActiveTab("analysis");
     setUnmatchedFeed([]);
     dismissedFeedRef.current = new Set();
-    saveState({ sold: {}, myTeams: {}, splitTeams: {}, budget: 0, stealAlerts: [], bidderTotals: {}, searchFilter: "", selectedTeam: null, activeTab: "analysis", currentBid: "", unmatchedFeed: [] });
+    saveState({ sold: {}, saleEvents: [], myTeams: {}, splitTeams: {}, budget: 0, stealAlerts: [], bidderTotals: {}, searchFilter: "", selectedTeam: null, activeTab: "analysis", currentBid: "", unmatchedFeed: [] });
   }
 
   // ============================================================
@@ -3452,15 +3680,33 @@ function CalcuttaDashboard() {
     const unsold = allTeams.filter((t) => !sold[t.name]);
     if (unsold.length === 0) return null;
 
-    // Greedy knapsack: pick teams by EV/maxBid ratio, respecting budget
+    // Expected price per team: live seed pricing from THIS auction when
+    // available, else the group's historical seed pricing (with brand
+    // premium), else max bid as a last resort.
+    // NOTE: the old ranking used ev/maxBid — but maxBid = EV × 0.85, so
+    // every team scored exactly 1/0.85, the sort was an all-way tie, and
+    // the "optimizer" just bought 1-seeds until the budget ran out.
+    // Ranking by EV per dollar of EXPECTED price finds actual bargains.
+    const expectedPriceFor = (t, r) => {
+      const live = seedMarket.find((s) => s.seed === t.seed);
+      if (live && live.count > 0 && live.bias > 0) return Math.max(1, r.totalEv * live.bias);
+      if (seedHistory?.seedAvgFrac) {
+        const est = estimateSellingPrice(t.name, t.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac, seedHistory.schoolPremiums);
+        if (est.expectedPrice > 0 && est.expectedPrice !== r.totalEv) return Math.max(1, est.expectedPrice);
+      }
+      return Math.max(1, r.maxBid);
+    };
+
+    // Greedy knapsack over expected prices, respecting budget
     const candidates = unsold
       .map((t) => {
         const r = results[t.name];
         if (!r || r.maxBid <= 0) return null;
-        return { name: t.name, seed: t.seed, region: t.region, ev: r.totalEv, price: r.maxBid };
+        const price = expectedPriceFor(t, r);
+        return { name: t.name, seed: t.seed, region: t.region, ev: r.totalEv, price, score: r.totalEv / price };
       })
       .filter(Boolean)
-      .sort((a, b) => (b.ev / b.price) - (a.ev / a.price));
+      .sort((a, b) => (b.score - a.score) || (b.ev - a.ev));
 
     const picked = [];
     let remaining = budget;
@@ -3474,8 +3720,12 @@ function CalcuttaDashboard() {
       if (c.price > remaining) continue;
       // Prefer region diversification
       const regionPenalty = (usedRegions[c.region] || 0) >= 2 ? 0.7 : 1.0;
-      const adjScore = (c.ev / c.price) * regionPenalty;
-      if (adjScore < 0.8) continue; // skip bad value
+      const adjScore = c.score * regionPenalty;
+      // Skip teams expected to sell at or above their EV — no edge there.
+      // (With no pricing data, price falls back to maxBid and score is
+      // uniformly 1.18, so the floor passes and ranking degrades to
+      // highest-EV-first — honest behavior for a data-free state.)
+      if (adjScore < 1.0) continue;
       picked.push(c);
       remaining -= c.price;
       usedRegions[c.region] = (usedRegions[c.region] || 0) + 1;
@@ -3485,7 +3735,7 @@ function CalcuttaDashboard() {
     const totalCost = picked.reduce((s, t) => s + t.price, 0);
     const totalEv = picked.reduce((s, t) => s + t.ev, 0);
     return { picks: picked, totalCost, totalEv, remaining: budget - totalCost };
-  }, [budget, results, allTeams, sold, myTeams]);
+  }, [budget, results, allTeams, sold, myTeams, seedMarket, seedHistory, projectedPot]);
 
   // CSV export function
   function exportFullState() {
@@ -3513,6 +3763,7 @@ function CalcuttaDashboard() {
       feedAliases,
       unmatchedFeed,
       discountCaution,
+      saleEvents,
     };
     const json = JSON.stringify(state, null, 2);
     const blob = new Blob([json], { type: "application/json" });
@@ -3551,6 +3802,7 @@ function CalcuttaDashboard() {
         if (state.feedAliases) { feedAliasesRef.current = state.feedAliases; setFeedAliases(state.feedAliases); }
         if (Array.isArray(state.unmatchedFeed)) setUnmatchedFeed(state.unmatchedFeed);
         if (typeof state.discountCaution === "boolean") setDiscountCaution(state.discountCaution);
+        if (Array.isArray(state.saleEvents)) setSaleEvents(state.saleEvents);
         // Save to storage
         saveState(state);
         console.log("[Calcutta] Imported state from", state._exported || "unknown date");
@@ -4359,6 +4611,16 @@ function CalcuttaDashboard() {
               {liveBid > 0 && <span style={{ color: "#86efac", fontWeight: 700 }}>${liveBid}</span>}
             </button>
           )}
+          {liveEverConnected && !liveConnected && (
+            <span
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", borderRadius: 12, background: "#450a0a", border: "1px solid #b91c1c", fontSize: 11, fontWeight: 700, color: "#fca5a5" }}
+              title="The AuctionPro feed stopped sending data (scraper died, page reloaded, or API failing). Sales are NOT auto-recording — enter them manually until the badge turns green again. Re-paste the scraper into the AuctionPro console to reconnect."
+            >
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#ef4444", boxShadow: "0 0 6px #ef4444", flexShrink: 0 }} />
+              ⚠️ FEED LOST — record sales manually
+              {lastFeedAt && <span style={{ color: "#f87171", fontWeight: 500 }}>last update {new Date(lastFeedAt).toLocaleTimeString()}</span>}
+            </span>
+          )}
           <button
             style={{ ...styles.smallBtn, ...(helpMode ? { background: "#4f46e5", color: "#fff" } : {}) }}
             onClick={() => setHelpMode(!helpMode)}
@@ -4552,8 +4814,29 @@ function CalcuttaDashboard() {
                   </div>
                 </div>
                 <div style={styles.teamHeaderRight}>
+                  {/* HERO: the number you act on. Color shifts against the
+                      bid being considered (typed bid, else live bid). */}
+                  {selectedResult && (() => {
+                    const maxB = selectedResult.maxBid || 0;
+                    const refBid = bidNum > 0 ? bidNum : (selectedTeam === liveCurrentItem ? liveBid : 0);
+                    const heroColor = refBid <= 0
+                      ? "#fbbf24"
+                      : refBid <= maxB * 0.8 ? "#22c55e"
+                      : refBid <= maxB ? "#eab308"
+                      : "#ef4444";
+                    return (
+                      <HelpTip active={helpMode} text="Your max bid (EV × 85% risk discount) — the most you should pay. Green = current bid is comfortably below it, yellow = approaching it, red = STOP, bidding has passed your number.">
+                        <div style={{ fontSize: 38, fontWeight: 900, lineHeight: 1.05, fontFamily: "'DM Mono', monospace", color: heroColor }}>
+                          MAX {fmt(maxB)}
+                        </div>
+                        {refBid > maxB && (
+                          <div style={{ fontSize: 11, fontWeight: 800, color: "#ef4444" }}>OVER YOUR NUMBER — let it go</div>
+                        )}
+                      </HelpTip>
+                    );
+                  })()}
                   <HelpTip active={helpMode} text="Expected Value with 90% confidence interval. Toggle between pot-only uncertainty (just pot size) and full uncertainty (pot + model disagreement). Below the LOW end = strong buy. Above HIGH end = walk away.">
-                    <div style={styles.evBig}>{fmt(selectedResult?.totalEv)}</div>
+                    <div style={{ ...styles.evBig, fontSize: 18, marginTop: 6 }}>EV {fmt(selectedResult?.totalEv)}</div>
                     {selectedResult && (() => {
                       const potRatioLow = potEstimate.ciLow > 0 ? potEstimate.ciLow / projectedPot : 0.85;
                       const potRatioHigh = potEstimate.ciHigh > 0 ? potEstimate.ciHigh / projectedPot : 1.15;
@@ -4967,6 +5250,9 @@ function CalcuttaDashboard() {
                   Payouts: {(payoutInfo.roundTotal * 100).toFixed(1)}% rounds{payoutInfo.bonusTotal > 0 ? ` + ${(payoutInfo.bonusTotal * 100).toFixed(1)}% bonuses` : ""}
                   {payoutInfo.mode === "per-round" && (
                     <span title={"The config lists each round's total share of the pot. It was converted to a per-winner amount by dividing by the number of winners in the round." + (payoutInfo.scaledForBonuses ? " The round shares already added up to 100%, so the bonuses were taken off the top first." : "")}> · converted from per-round shares</span>
+                  )}
+                  {payoutInfo.mode === "per-winner" && payoutInfo.scaledForBonuses && (
+                    <span title="The config's round payouts alone added up to 100% of the pot, so the bonuses were taken off the top first: each round payout was scaled down to leave room for them."> · bonuses taken off the top</span>
                   )}
                 </div>
               </HelpTip>
@@ -5691,6 +5977,32 @@ function CalcuttaDashboard() {
               >Dismiss</button>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Sale confirmation toast with undo — catches mistyped prices */}
+      {saleToast && (
+        <div style={{
+          position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)", zIndex: 1000,
+          background: saleToast.isMine ? "#064e3b" : "#1e293b",
+          border: saleToast.isMine ? "2px solid #22c55e" : "2px solid #475569",
+          borderRadius: 12, padding: "10px 16px", display: "flex", alignItems: "center", gap: 12,
+          boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
+        }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: "#e2e8f0" }}>
+            {saleToast.isMine ? "⭐ " : "✅ "}
+            {saleToast.seed ? `(${saleToast.seed}) ` : ""}{saleToast.team} — <span style={{ fontFamily: "'DM Mono', monospace", fontWeight: 800 }}>{fmt(saleToast.price)}</span>
+            {saleToast.isMine ? " (yours)" : ""}
+          </span>
+          <button
+            style={{ padding: "4px 12px", borderRadius: 6, background: "#7f1d1d", border: "1px solid #b91c1c", color: "#fca5a5", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+            onClick={() => { unrecordSale(saleToast.team); }}
+            title="Remove this sale (mistyped price? undo, fix, re-record)"
+          >↩ Undo</button>
+          <button
+            style={{ padding: "4px 8px", borderRadius: 6, background: "transparent", border: "none", color: "#64748b", fontSize: 12, cursor: "pointer" }}
+            onClick={() => setSaleToast(null)}
+          >✕</button>
         </div>
       )}
 
@@ -7581,6 +7893,7 @@ const styles = {
 ReactDOM.createRoot(document.getElementById('root')).render(
   React.createElement(CalcuttaDashboard)
 );
+
   </script>
 </body>
 </html>

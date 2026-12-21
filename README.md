@@ -20,8 +20,10 @@ For a real auction, see [Full Setup](#full-setup-for-a-real-auction) below.
 
 | File | Purpose |
 |------|---------|
-| `calcutta_dashboard.html` | The dashboard — double-click to run, no install needed |
-| `calcutta_dashboard.jsx` | React source (for Vite/dev server) |
+| `calcutta_dashboard.html` | The dashboard — double-click to run, no install needed. **Generated — do not edit by hand** |
+| `calcutta_dashboard.jsx` | **The source.** Edit this, then run `python scripts/build_dashboard.py` to rebuild the HTML |
+| `calcutta_dashboard.template.html` | HTML shell the build script wraps around the source |
+| `build_dashboard.py` | Build script: puts the JSX into the template and writes calcutta_dashboard.html |
 | `build_teams_csv.py` | Data scraper — pulls ratings, odds, and probabilities automatically |
 | `auctionpro_scraper.js` | Live feed — paste into AuctionPro console for real-time sync |
 | `bracket_template.csv` | Template for 64-team bracket (fill in after Selection Sunday) |
@@ -83,16 +85,16 @@ python build_teams_csv.py --help
 One row with your group's payout structure:
 
 ```csv
-pot_size,payout_r64,payout_r32,payout_s16,payout_e8,payout_f4,payout_champ,bonus_womens_champ,bonus_biggest_blowout
-5000,0.025,0.05,0.10,0.15,0.225,0.45,0.02,0.01
+pot_size,payout_r64,payout_r32,payout_s16,payout_e8,payout_f4,payout_champ,bonus_womens_champ,bonus_biggest_blowout,bonus_heartbreaker
+12200,0.0075,0.0134375,0.0225,0.035,0.0525,0.07,0.01,0.02,0.02
 ```
 
 Payouts can be written either way, and the dashboard works out which you used:
 
-- **Per round** (as above) — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.025` means the 32 first-round winners share 2.5% of the pot.
-- **Per winning team** — the share each winner gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot.
+- **Per winning team** (as above) — the share of the pot each winner of that round gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot. Across the field, Σ payout × winners in the round (32, 16, 8, 4, 2, 1) plus the bonuses should come to 100%: above, 95% in rounds + 5% in bonuses.
+- **Per round** — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.24` means the 32 first-round winners share 24% of the pot.
 
-The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
+The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round payouts alone already add up to 100% and there are bonuses as well, in either format, the bonuses come off the top (rounds are scaled down to leave room for them). A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
 
 An optional last column, `discount_caution`, turns on **room caution** for a group (`1` = on). See [Room caution](#room-caution) below.
 
@@ -305,9 +307,13 @@ For a room whose prices have been a better guide than a discount. It is off by d
 - **Smart tags** — NEW RGN, VEGAS ↑, HIGH EV, P(+) ↑, FLOOR ↑, BARGAIN, HEDGE ✓, 🏆 CHAMP, 📐 TRAP, 🎲 LOPSIDED, 🍀 LUCKY, 🔀 DISAGREE
 
 ### Budget Optimizer
-- **Greedy knapsack** — Given remaining budget, finds optimal set of teams to target
+- **Greedy knapsack** — Given remaining budget, finds the set of teams with the most EV per dollar of *expected price* (this auction's seed pricing once some of the seed has sold, else the likely price below, else max bid)
 - **Region diversification** — Penalizes 2+ teams in same region
-- **Value floor** — Skips bad-value teams (adjScore < 0.8)
+- **Value floor** — Skips teams expected to sell at or above their EV
+
+### Likely Selling Price
+- **What it is** — The price a team is expected to go for: an even geometric mix of what the room usually pays for its seed (with the school's brand premium) and the model's value. With no history file it is the model's value
+- **Why the mix** — Rooms pay more for the better team within a seed, so the seed average alone misses. Over every 2021–2026 sale, the typical miss was 25% (Jay) and 27% (Danny) with the seed average, 19% and 22% with the mix
 - **Shows total cost, total EV, remaining budget**
 
 ### Impact Tab (What-If Analysis)
@@ -471,12 +477,16 @@ Everything saves to localStorage automatically. If your browser crashes during t
 
 ## Architecture
 
-The dashboard is a single-file React app (~3,900 lines) rendered via Babel in the browser. No build step, no server, no dependencies beyond CDN-hosted React and Babel.
+The dashboard is a single-file React app rendered via Babel in the browser. No server, no dependencies beyond CDN-hosted React and Babel.
+
+**Source of truth:** `dashboard/calcutta_dashboard.jsx`. The HTML is generated by `python scripts/build_dashboard.py`, which puts the JSX into `calcutta_dashboard.template.html`. Never edit the HTML directly; it is overwritten on every build. (The two files used to be kept in step by hand and drifted apart.)
+
+**One winner per game:** each team's round probabilities are normalized across the field so every game, region and the title has exactly one winner (32 first-round winners … one champion). Without this the field's EV came to well over the pot and every max bid was inflated.
 
 All computation happens client-side:
 - Monte Carlo tournament simulation (5,000 sims)
 - Pot projection (ratio of collected to expected share sold, combined with a Normal prior)
-- Portfolio profit distribution (full MC with correlated tournament outcomes)
+- Portfolio profit distribution (full MC with correlated tournament outcomes). Bonuses are drawn in each simulated tournament: the blowout goes to one first-round loser (weighted so each team keeps its blowout odds) and the women's title to one school (from the women's odds); the heartbreaker, a few dollars a team at most, is added at its expected value. Bonuses are paid on current-auction positions only, since a previous auction's portfolio file has no bonus rules
 - Ensemble probability blending (3 sources × 6 rounds × 64 teams)
 
 The AuctionPro scraper is a plain JavaScript IIFE that runs in the browser console and communicates via the standard Web APIs (`postMessage`, `BroadcastChannel`, `fetch`).

@@ -694,13 +694,8 @@ function computeRawTeamModel(team, allTeams) {
   //    When both sources provided data, check for large gaps
   profile.sourceDisagree = null;
 
-  // 6. Returning tournament team: display badge only.
-  //    KP already rates returning teams higher (0.0275 vs 0.0044 champ prob).
-  //    Controlled residual (+0.49 rounds) exists but small sample (n=54),
-  //    tested on training data — overfitting risk. Badge is useful context for bidding.
-  if (team.returning) {
-    profile.returning = true; // Badge only, no profileAdj
-  }
+  // 6. (The returning-team badge was removed: over 15 tournaments returning teams won
+  //    0.01 games more than the model expected and new teams 0.02 fewer.)
 
   // 7. Overseeded/Underseeded: display badge only.
   //    KenPom round probs are COMPUTED from team ratings vs bracket opponents.
@@ -1035,25 +1030,25 @@ function breakEvenRound(price, pot, probs, payouts, bonuses) {
 }
 
 /**
- * Estimate what a team will sell for: what the room usually pays for its seed
- * (with the school's brand premium), mixed with the model's value.
+ * Estimate what a team will sell for: what the room usually pays for its seed,
+ * mixed with the model's value.
  * Returns { expectedPrice, expectedEdge } where edge = EV - expectedPrice.
  * This is the key metric for queue decisions — raw EV doesn't matter,
  * only the gap between EV and what your group will actually pay.
  *
  * Rooms pay more for the better team within a seed, so the seed average alone
- * misses. Over 2021-2026 the typical miss on a sale was 25% (Jay) and 27%
- * (Danny) with the seed average, 19% and 22% with an even geometric mix of the
- * seed average and the model's value (rounds + blowout bonus).
+ * misses. Over 2021-2026 the typical miss on a sale was 23% (Jay) and 25%
+ * (Danny) with the seed average alone, 19% and 21% with an even geometric mix
+ * of the seed average and the model's value (rounds + blowout bonus).
  */
 const PRICE_MODEL_WEIGHT = 0.5;
-function estimateSellingPrice(teamName, seed, ev, pot, seedAvgFrac, schoolPremiums) {
+function estimateSellingPrice(teamName, seed, ev, pot, seedAvgFrac) {
   if (!seedAvgFrac || !pot) return { expectedPrice: ev, expectedEdge: 0 };
   const baseFrac = seedAvgFrac[seed] || 0;
   let expectedPrice = baseFrac * pot;
-  // Apply brand premium if available
-  const bp = getSchoolBrandPremium(teamName, schoolPremiums);
-  if (bp) expectedPrice *= (1 + bp.avgPremium);
+  // A school's past premium is not applied: it carries over weakly (schools 20%+ above
+  // their seed's price were typically 2-7% above it the next time) and the guess was no
+  // more accurate with it.
   // Mix in the model's value (geometric, so a 2x gap either way counts the same)
   if (ev > 0 && expectedPrice > 0) {
     expectedPrice = Math.exp((1 - PRICE_MODEL_WEIGHT) * Math.log(expectedPrice) + PRICE_MODEL_WEIGHT * Math.log(ev));
@@ -1061,42 +1056,6 @@ function estimateSellingPrice(teamName, seed, ev, pot, seedAvgFrac, schoolPremiu
   // Floor at $5 (even 16-seeds sell for something)
   expectedPrice = Math.max(5, expectedPrice);
   return { expectedPrice: Math.round(expectedPrice), expectedEdge: Math.round(ev - expectedPrice) };
-}
-
-/**
- * Look up a team's brand premium from history data.
- * Returns { premium, loyalBidder, count } or null if not found.
- * Normalizes names: strips *, play-in opponents, trims.
- */
-function getSchoolBrandPremium(teamName, schoolPremiums) {
-  if (!schoolPremiums || !teamName) return null;
-  let name = teamName.replace(/\*/g, "").trim();
-  if (name.includes("/")) name = name.split("/")[0].trim();
-
-  // Hardcoded aliases for history name mismatches
-  const BRAND_ALIASES = {
-    "Miami (FL)": "Miami",
-    "Miami FL": "Miami",
-  };
-  if (BRAND_ALIASES[name] && schoolPremiums[BRAND_ALIASES[name]]) {
-    return schoolPremiums[BRAND_ALIASES[name]];
-  }
-
-  // Direct match
-  if (schoolPremiums[name]) return schoolPremiums[name];
-  // Normalized: strip periods
-  const norm = name.replace(/\./g, "").toLowerCase();
-  let bestMatch = null, bestLen = 0;
-  for (const [key, val] of Object.entries(schoolPremiums)) {
-    const keyNorm = key.replace(/\./g, "").replace(/\*/g, "").toLowerCase();
-    if (keyNorm === norm) return val; // exact normalized match
-    if (keyNorm.startsWith(norm) || norm.startsWith(keyNorm)) {
-      const lenDiff = Math.abs(keyNorm.length - norm.length);
-      const overlap = Math.min(keyNorm.length, norm.length);
-      if (lenDiff <= 2 && overlap > bestLen) { bestLen = overlap; bestMatch = val; }
-    }
-  }
-  return bestMatch;
 }
 
 /**
@@ -1114,10 +1073,6 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
   const ev = result.totalEv;
   // maxBid is the walk-away (115% of EV); opening bids are built from the target price
   const targetBid = result.targetBid != null ? result.targetBid : ev * TARGET_BID_FRACTION;
-  const bp = getSchoolBrandPremium(team.name, schoolPremiums);
-  const hasBrandTax = bp && bp.avgPremium > 0.2;
-  const isStealth = bp && bp.avgPremium < -0.15;
-  const loyalBidder = bp?.loyalBidder || null;
   const isProfileStrong = result.profile?.champProfile;
   const isProfileWeak = result.profile?.lopsided || result.profile?.lucky;
 
@@ -1125,7 +1080,6 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
   const phase = nSold < 16 ? "early" : nSold < 42 ? "mid" : "late";
 
   // Visibility: after buying 2+ teams, you're a target
-  const highVisibility = nMyTeams >= 2;
 
   // ── Market context multipliers ──
   // ctx: { remainingPosEV, totalUnsoldEV, bidderTotals, softCap }
@@ -1228,11 +1182,10 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
   const allResults = ctx?.allResults;
   const allTeamsCtx = ctx?.allTeamsRef;
   const ctxSeedAvgFrac = ctx?.seedAvgFrac;
-  const ctxSchoolPremiums = ctx?.schoolPremiums;
   const ctxPot = ctx?.pot || 12200;
 
   // Estimate current team's expected edge
-  const currentEst = estimateSellingPrice(team.name, seed, ev, ctxPot, ctxSeedAvgFrac, ctxSchoolPremiums);
+  const currentEst = estimateSellingPrice(team.name, seed, ev, ctxPot, ctxSeedAvgFrac);
   const currentEdge = currentEst.expectedEdge;
 
   if (upcoming && upcoming.length > 0 && allResults && allTeamsCtx) {
@@ -1243,7 +1196,7 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
         allTeamsCtx.find(x => x.name.toLowerCase().replace(/\./g, "") === item.name.toLowerCase().replace(/\./g, ""));
       if (t && allResults[t.name]) {
         const uEv = allResults[t.name].totalEv;
-        const est = estimateSellingPrice(t.name, t.seed, uEv, ctxPot, ctxSeedAvgFrac, ctxSchoolPremiums);
+        const est = estimateSellingPrice(t.name, t.seed, uEv, ctxPot, ctxSeedAvgFrac);
         upcomingData.push({ name: t.name, ev: uEv, seed: t.seed, edge: est.expectedEdge,
           expectedPrice: est.expectedPrice, champProfile: allResults[t.name].profile?.champProfile });
       }
@@ -1308,15 +1261,24 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
     return Math.min(Math.round(ev * baseFrac * contextMult), Math.round(maxBid));
   }
 
-  // ── PASS: terrible value seeds ──
-  if (seed >= 14 && ev < 30) {
-    return {
-      mode: "PASS", emoji: "🚫", color: "#ef4444",
-      headline: "PASS — Let the lottery buyers have this one",
-      detail: `Seed ${seed} with $${ev.toFixed(0)} EV. Historically sells for ${seed >= 16 ? "20x" : "2-3x"} fair value in your group. Save your budget.`,
-      entryPrice: null, contextNote, queueAdvice,
-    };
-  }
+  // ── What this room usually pays for the seed (needs a history file) ──
+  // The fixed seed claims that used to sit here ("seeds 6-9 sell 24-31% below fair value",
+  // "16-seeds sell for 20x fair value") did not hold up against 2021-2026: 6-9 seeds sold at
+  // 93-103% of value and 16-seeds at 83-96%. The card now reads the room's own prices.
+  const usualPrice = ctxSeedAvgFrac && ctxSeedAvgFrac[seed] > 0 ? ctxSeedAvgFrac[seed] * ctxPot : null;
+  const likelyPrice = usualPrice != null ? currentEst.expectedPrice : null;
+  const likelyRatio = likelyPrice != null && ev > 0 ? likelyPrice / ev : null;
+  const maxText = maxBid.toFixed(0);
+  const roomLine = usualPrice != null
+    ? `This room has usually paid about $${Math.round(usualPrice)} for a ${seed}-seed at this pot. This team's value is $${ev.toFixed(0)}, so expect it to go for around $${likelyPrice} (${Math.round(likelyRatio * 100)}% of value). `
+    : `No history file is loaded, so there is no read on what this room pays for a ${seed}-seed. `;
+  const bonusLine = result.bonusEv > ev * 0.5
+    ? `Most of its value ($${result.bonusEv.toFixed(0)} of $${ev.toFixed(0)}) is bonus money, mainly the blowout bonus. `
+    : "";
+  // Opening bid: the same fraction of value as before, by seed band
+  const openAt = seed <= 2
+    ? Math.min(Math.round(targetBid * 0.85 * contextMult), Math.round(maxBid))
+    : seed >= 6 && seed <= 9 ? entry(0.55) : entry(0.60);
 
   // ── CAUTION: profile is terrible (lopsided + lucky) ──
   if (isProfileWeak && !isProfileStrong && seed <= 6) {
@@ -1330,126 +1292,59 @@ function getBiddingStrategy(team, result, schoolPremiums, nSold, nMyTeams, maxBi
     };
   }
 
-  // ── PATIENCE: name tax teams with loyal bidder ──
-  if (hasBrandTax && loyalBidder) {
-    return {
-      mode: "PATIENCE", emoji: "⏳", color: "#a78bfa",
-      headline: `PATIENCE — ${loyalBidder} will chase this`,
-      detail: `${team.name} carries a +${(bp.avgPremium * 100).toFixed(0)}% name tax. ${loyalBidder} has bought them before and will bid emotionally. ` +
-        `Let them open, enter only if price stays under $${maxBid.toFixed(0)}.` +
-        (highVisibility ? " You're visible — don't get into a bidding war that others pile onto." : ""),
-      entryPrice: Math.round(maxBid), contextNote, queueAdvice,
-    };
-  }
-
   // ── PATIENCE: premium seeds (1-2) in early auction ──
   if (seed <= 2 && phase === "early") {
     return {
       mode: "PATIENCE", emoji: "⏳", color: "#a78bfa",
       headline: "PATIENCE — Let the bidding develop",
-      detail: `Everyone has full budgets and ${seed === 1 ? "1-seeds" : "2-seeds"} draw emotional bids. ` +
-        `Let others open. Enter late at a precise number ($${maxBid.toFixed(0)}). ` +
-        `Stop instantly at your max — don't get anchored by the escalation.` +
-        (hasBrandTax ? ` Brand premium: +${(bp.avgPremium * 100).toFixed(0)}%.` : ""),
+      detail: roomLine +
+        `Early in the auction everyone still has a full budget and the pot is not settled. ` +
+        `Let others open, enter late at a precise number, and stop at your max ($${maxText}).`,
       entryPrice: Math.round(maxBid), contextNote, queueAdvice,
     };
   }
 
-  // ── SNIPE: stealth value, mid seeds, no loyalty ──
-  if (isStealth && !loyalBidder && seed >= 4 && seed <= 11) {
-    const ep = entry(0.50);
+  // ── No history: nothing to say about this room's prices ──
+  if (likelyRatio == null) {
     return {
-      mode: "SNIPE", emoji: "🎯", color: "#22c55e",
-      headline: "SNIPE — Under the radar, bid fast",
-      detail: `${team.name} sells ${Math.abs(bp.avgPremium * 100).toFixed(0)}% below avg for seed ${seed}. No one is loyal to this team. ` +
-        `Open at $${ep} or bid quickly after someone opens. ` +
-        `Don't wait — these slip through when nobody's paying attention.`,
-      entryPrice: ep, contextNote, queueAdvice,
+      mode: "STANDARD", emoji: "📋", color: "#94a3b8",
+      headline: "STANDARD — Bid to your max",
+      detail: roomLine + bonusLine + `Enter around $${openAt}, max $${maxText}.`,
+      entryPrice: openAt, contextNote, queueAdvice,
     };
   }
 
-  // ── SNIPE: 6-9 seeds (your group's biggest edge) ──
-  if (seed >= 6 && seed <= 9 && !hasBrandTax) {
-    const ep = entry(0.55);
-    return {
-      mode: "SNIPE", emoji: "🎯", color: "#22c55e",
-      headline: "SNIPE — Sweet spot, underpriced in your group",
-      detail: `Seeds 6-9 sell 24-31% below fair value in your group. ` +
-        (phase === "mid" || phase === "late"
-          ? "Budgets are thinning — even less competition now. "
-          : "Early auction, but few whales compete here. ") +
-        `Open around $${ep}, willing to go to $${maxBid.toFixed(0)}.` +
-        (isProfileStrong ? " Strong profile — worth pushing for." : ""),
-      entryPrice: ep, contextNote, queueAdvice,
-    };
-  }
-
-  // ── VALUE: 3-5 seeds, no brand tax ──
-  if (seed >= 3 && seed <= 5 && !hasBrandTax) {
-    const ep = entry(0.60);
-    return {
-      mode: "VALUE", emoji: "💰", color: "#22c55e",
-      headline: "VALUE — Consistently underpriced",
-      detail: `Seed ${seed} teams sell 15-24% below fair value in your group. ` +
-        (highVisibility
-          ? "You've already bought — others may target-bid you. Consider having a friend open, or enter mid-sequence. "
-          : "You're still under the radar. Bid with confidence. ") +
-        `Target entry: $${ep}, max: $${maxBid.toFixed(0)}.`,
-      entryPrice: ep, contextNote, queueAdvice,
-    };
-  }
-
-  // ── PATIENCE: name tax but no specific loyal bidder ──
-  if (hasBrandTax) {
+  // ── PATIENCE: this room usually pays more than your max for teams like this ──
+  if (likelyRatio > MAX_BID_FRACTION) {
     return {
       mode: "PATIENCE", emoji: "⏳", color: "#a78bfa",
-      headline: `PATIENCE — Brand premium (+${(bp.avgPremium * 100).toFixed(0)}%)`,
-      detail: `${team.name} historically sells above average for seed ${seed}. ` +
-        `Someone will overpay. Let them. Only enter if price stays under $${maxBid.toFixed(0)}.`,
+      headline: `PATIENCE — ${seed}-seeds usually go over your max here`,
+      detail: roomLine + bonusLine +
+        `That is past your max ($${maxText}). Let others set the price and only come in if it stays under $${maxText}.`,
       entryPrice: Math.round(maxBid), contextNote, queueAdvice,
     };
   }
 
-  // ── TARGET: 1-2 seeds mid/late auction ──
-  if (seed <= 2) {
-    const ep = Math.min(Math.round(targetBid * 0.85 * contextMult), Math.round(maxBid));
-    return {
-      mode: "TARGET", emoji: "🏹", color: "#3b82f6",
-      headline: "TARGET — Premium team, bid deliberately",
-      detail: `${phase === "late" ? "Late auction — some rivals may be tapped out. " : ""}` +
-        `Enter at $${ep}, max $${maxBid.toFixed(0)}. ` +
-        `Use a precise number (not round) to signal you've done the math.` +
-        (isProfileStrong ? " Strong profile backs the price." : ""),
-      entryPrice: ep, contextNote, queueAdvice,
-    };
-  }
-
-  // ── DEFAULT: 10-13 seeds ──
-  if (seed >= 10 && seed <= 13) {
-    const fairish = ev > 50;
-    if (!fairish) {
-      return {
-        mode: "PASS", emoji: "🚫", color: "#ef4444",
-        headline: "PASS — Low EV, high variance",
-        detail: `$${ev.toFixed(0)} EV isn't worth competing for. Only buy at a steep discount ($${entry(0.4)}) if nobody else wants it.`,
-        entryPrice: entry(0.4), contextNote, queueAdvice,
-      };
-    }
+  // ── VALUE: this room usually pays under value ──
+  if (likelyRatio <= 0.9) {
     return {
       mode: "VALUE", emoji: "💰", color: "#22c55e",
-      headline: "VALUE — Potential bargain",
-      detail: `11-seeds are 50% profitable in your group historically. ` +
-        `Don't overpay, but $${entry(0.6)} is a fair entry. Max: $${maxBid.toFixed(0)}.`,
-      entryPrice: entry(0.6), contextNote, queueAdvice,
+      headline: "VALUE — usually goes under its value here",
+      detail: roomLine + bonusLine +
+        `Open around $${openAt}, willing to go to $${maxText}.` +
+        (isProfileStrong ? " Strong profile — worth pushing for." : ""),
+      entryPrice: openAt, contextNote, queueAdvice,
     };
   }
 
-  // Fallback
+  // ── FAIR: this room usually pays about what the team is worth ──
   return {
-    mode: "STANDARD", emoji: "📋", color: "#94a3b8",
-    headline: "STANDARD — Bid to your max",
-    detail: `No special signals. Enter around $${entry(0.6)}, max $${maxBid.toFixed(0)}.`,
-    entryPrice: entry(0.6), contextNote, queueAdvice,
+    mode: "FAIR", emoji: "⚖️", color: "#3b82f6",
+    headline: "FAIR — usually goes for about its value here",
+    detail: roomLine + bonusLine +
+      `Open around $${openAt}; your max is $${maxText}.` +
+      (isProfileStrong ? " Strong profile backs the price." : ""),
+    entryPrice: openAt, contextNote, queueAdvice,
   };
 }
 
@@ -2136,15 +2031,7 @@ function parseHistoryCSV(csv) {
     if (entries.length < 2) continue;
     const avgPremium = entries.reduce((s, e) => s + e.premium, 0) / entries.length;
     const avgSeed = entries.reduce((s, e) => s + e.seed, 0) / entries.length;
-    const bidderCounts = {};
-    for (const e of entries) {
-      if (e.bidder) bidderCounts[e.bidder] = (bidderCounts[e.bidder] || 0) + 1;
-    }
-    const loyalBidder = Object.entries(bidderCounts).sort((a, b) => b[1] - a[1])[0];
-    schoolPremiums[name] = {
-      name, count: entries.length, avgPremium, avgSeed, entries,
-      loyalBidder: loyalBidder && loyalBidder[1] >= 2 ? loyalBidder[0] : null,
-    };
+    schoolPremiums[name] = { name, count: entries.length, avgPremium, avgSeed, entries };
   }
 
   // Build bidder profiles for "who's bidding?" predictor
@@ -2600,10 +2487,10 @@ function CalcuttaDashboard() {
   const feedHandlerRef = useRef(null);      // the live message handler, so queued sales can be replayed
   const dismissedFeedRef = useRef(new Set()); // unmatched-name notices you dismissed
 
-  // Historical seed data parsed from CSV (needed by allTeams, suggestions + display).
+  // Historical seed data parsed from CSV (needed by suggestions + display).
   // seedHistory and allTeams are declared here, ABOVE the effects and memos that
-  // read them. Declared lower down they were read while still undefined: the
-  // live-feed matcher never saw the team list and the Returning badge never fired.
+  // read them. Declared lower down they were read while still undefined, and the
+  // live-feed matcher never saw the team list.
   const seedHistory = useMemo(() => {
     return parseHistoryCSV(historyCSV);
   }, [historyCSV]);
@@ -2632,24 +2519,6 @@ function CalcuttaDashboard() {
       }
     }
 
-    // Mark returning tournament teams (were in the tournament LAST YEAR specifically)
-    // Backtest: 1yr window has strongest signal (+$44 gap vs new teams)
-    // Teams from 2+ years ago who missed last year actually perform WORST (-$71 profit)
-    // — indicates roster/coaching regression. 1-year = continuity signal.
-    if (seedHistory?.records?.length) {
-      const years = [...new Set(seedHistory.records.map(r => r.year))].sort();
-      const lastYear = years[years.length - 1];
-      const lastYearTeams = new Set(
-        seedHistory.records
-          .filter(r => r.year === lastYear)
-          .map(r => r.team.replace(/\*/g, "").split("/")[0].trim().toLowerCase().replace(/\./g, ""))
-      );
-      for (const t of teams) {
-        const norm = t.name.split("/")[0].trim().toLowerCase().replace(/\./g, "");
-        t.returning = lastYearTeams.has(norm);
-      }
-    }
-
     // Mark overseeded teams (KenPom rank much worse than seed suggests)
     // Backtest: overseeded teams avg 0.22 rounds, -$37 profit
     const byRating = [...teams].filter(t => t.rating != null).sort((a, b) => b.rating - a.rating);
@@ -2664,7 +2533,7 @@ function CalcuttaDashboard() {
     }
 
     return teams.sort((a, b) => a.seed - b.seed || a.name.localeCompare(b.name));
-  }, [bracket, seedHistory]);
+  }, [bracket]);
 
   useEffect(() => { selectedTeamRef.current = selectedTeam; }, [selectedTeam]);
   useEffect(() => {
@@ -3649,24 +3518,12 @@ function CalcuttaDashboard() {
         if (r.profile?.eliteDefense) tags.push("🛡️ ELITE D");
         if (r.profile?.lopsided) tags.push("🎲 LOPSIDED");
         if (r.profile?.lucky) tags.push("🍀 LUCKY");
-        if (r.profile?.returning) tags.push("🔄 RETURNING");
         if (r.profile?.overseeded) tags.push("⬇️ OVERSEEDED");
         if (r.profile?.underseeded) tags.push("⬆️ UNDERSEEDED");
         if (r.profile?.sourceDisagree) tags.push("🔀 DISAGREE");
 
-        // Brand premium from history
-        let brandScore = 1.0;
-        const bp = getSchoolBrandPremium(t.name, seedHistory?.schoolPremiums);
-        if (bp) {
-          if (bp.avgPremium > 0.2) { tags.push("🔥 NAME TAX"); brandScore *= 0.85; }
-          else if (bp.avgPremium < -0.15) { tags.push("💎 STEALTH"); brandScore *= 1.15; }
-          if (bp.loyalBidder) tags.push(`👤 ${bp.loyalBidder}`);
-        }
-
-        const combinedScore2 = combinedScore * brandScore;
-
         return {
-          ...t, result: r, score: combinedScore2, tags,
+          ...t, result: r, score: combinedScore, tags,
           marginalPProfit, marginalP10, hedgeScore, regionScore, biasScore,
         };
       })
@@ -3692,7 +3549,7 @@ function CalcuttaDashboard() {
       const live = seedMarket.find((s) => s.seed === t.seed);
       if (live && live.count > 0 && live.bias > 0) return Math.max(1, r.totalEv * live.bias);
       if (seedHistory?.seedAvgFrac) {
-        const est = estimateSellingPrice(t.name, t.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac, seedHistory.schoolPremiums);
+        const est = estimateSellingPrice(t.name, t.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac);
         if (est.expectedPrice > 0 && est.expectedPrice !== r.totalEv) return Math.max(1, est.expectedPrice);
       }
       return Math.max(1, r.targetBid);
@@ -4787,13 +4644,6 @@ function CalcuttaDashboard() {
                     {r?.profile?.lopsided && <span title="Lopsided — Matchup Dependent" style={{ fontSize: 9, opacity: 0.7 }}>🎲</span>}
                     {r?.profile?.lucky && <span title="Lucky — Regression Risk" style={{ fontSize: 9, opacity: 0.7 }}>🍀</span>}
                     {r?.profile?.sourceDisagree && <span title="Barttorvik/KenPom disagree" style={{ fontSize: 9, opacity: 0.7 }}>🔀</span>}
-                    {(() => {
-                      const bp = getSchoolBrandPremium(t.name, seedHistory?.schoolPremiums);
-                      if (!bp) return null;
-                      if (bp.avgPremium > 0.2) return <span title={`Name tax: +${(bp.avgPremium*100).toFixed(0)}% above avg${bp.loyalBidder ? ` (${bp.loyalBidder} always buys)` : ""}`} style={{ fontSize: 9, opacity: 0.7 }}>🔥</span>;
-                      if (bp.avgPremium < -0.15) return <span title={`Undervalued brand: ${(bp.avgPremium*100).toFixed(0)}% below avg`} style={{ fontSize: 9, opacity: 0.7 }}>💎</span>;
-                      return null;
-                    })()}
                   </div>
                   <div style={styles.teamItemRight}>
                     {isMine && <span style={styles.mineBadge}>MINE</span>}
@@ -5160,7 +5010,6 @@ function CalcuttaDashboard() {
                       allResults: results,
                       allTeamsRef: allTeams,
                       seedAvgFrac: seedHistory?.seedAvgFrac,
-                      schoolPremiums: seedHistory?.schoolPremiums,
                       pot: projectedPot,
                     }} />
                 )}
@@ -5605,7 +5454,7 @@ function CalcuttaDashboard() {
                     const r = team ? results[team.name] : null;
                     const isCurrent = i === 0;
                     const est = (r && team && seedHistory?.seedAvgFrac)
-                      ? estimateSellingPrice(team.name, team.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac, seedHistory.schoolPremiums)
+                      ? estimateSellingPrice(team.name, team.seed, r.totalEv, projectedPot, seedHistory.seedAvgFrac)
                       : null;
                     const edge = est?.expectedEdge || 0;
                     return (
@@ -6266,11 +6115,6 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
                 <span style={styles.badgeGray}>🛡️ Elite Defense (D: #{result.team.adj_d_rank})</span>
               </HelpTip>
             )}
-            {result.profile.returning && (
-              <HelpTip active={helpMode} text="This team was in last year's tournament. KP already rates returning teams higher. Badge is useful bidding context — your group may undervalue continuity. No EV adjustment (avoids double-counting).">
-                <span style={styles.badgeGreen}>🔄 Returning</span>
-              </HelpTip>
-            )}
             {result.profile.overseeded && (
               <HelpTip active={helpMode} text="Committee overseeded this team — KenPom ranks them lower than their seed suggests. KP probs already account for this. Badge is context for your group's pricing. No EV adjustment.">
                 <span style={styles.badgeDanger}>⬇️ Overseeded (KP rank #{result.team.ratingRank} vs {result.team.seed}-seed)</span>
@@ -6292,21 +6136,6 @@ function AnalysisTab({ result, bid, pot, potEstimate, payouts, bonuses, sold, he
                   <span style={styles.badgeWarn}>🔀 Sources Disagree — {details[0]}</span>
                 </HelpTip>
               );
-            })()}
-            {(() => {
-              const bp = getSchoolBrandPremium(result.team.name, seedHistory?.schoolPremiums);
-              if (!bp) return null;
-              if (bp.avgPremium > 0.2) return (
-                <HelpTip active={helpMode} text={`This school has historically sold for ${(bp.avgPremium*100).toFixed(0)}% above the average price for its seed in your group (${bp.count} appearances). ${bp.loyalBidder ? `${bp.loyalBidder} has bought them multiple times and may bid emotionally.` : "The brand name drives the premium."} Consider letting someone else overpay.`}>
-                  <span style={styles.badgeWarn}>🔥 Name Tax: +{(bp.avgPremium*100).toFixed(0)}% premium{bp.loyalBidder ? ` (${bp.loyalBidder} loyal)` : ""}</span>
-                </HelpTip>
-              );
-              if (bp.avgPremium < -0.15) return (
-                <HelpTip active={helpMode} text={`This school has historically sold for ${Math.abs(bp.avgPremium*100).toFixed(0)}% below the average price for its seed in your group (${bp.count} appearances). It flies under the radar — potential value buy if the team is strong this year.`}>
-                  <span style={styles.badgeGreen}>💎 Undervalued Brand: {(bp.avgPremium*100).toFixed(0)}% below avg</span>
-                </HelpTip>
-              );
-              return null;
             })()}
           </div>
           {Math.abs(result.profileAdj - 1.0) > 0.005 && (
@@ -6702,7 +6531,6 @@ function ImpactTab({ whatif, selectedResult, bid, myTeams, splitTeams, portfolio
         if (r?.profile?.eliteDefense) pros.push("Elite defense (D ≤15) — context only, KP probs already capture this");
         if (r?.profile?.lopsided) cons.push("Lopsided profile — one-dimensional, matchup-dependent (-12%)");
         if (r?.profile?.lucky) cons.push("Lucky profile — close-game record may regress (but group underprices these)");
-        if (r?.profile?.returning) pros.push("Returning tournament team — continuity signal (no EV adj, KP captures)");
         if (r?.profile?.overseeded) cons.push("Overseeded by committee — KP ranks them lower (no EV adj, KP captures)");
         if (r?.profile?.underseeded) pros.push("Underseeded — KP says better than seed (no EV adj, KP captures)");
 
@@ -7198,15 +7026,16 @@ function CheatsheetTab({ regionEVs, disagreements, results, sold, pot, payouts, 
         const underpriced = premiums.filter(sp => sp.avgPremium < -0.15);
         return (
           <div style={styles.statCard}>
-            <div style={styles.statCardLabel}>🔥 Brand Premiums (Historical)</div>
+            <div style={styles.statCardLabel}>📜 Past prices by school</div>
+            <div style={{ fontSize: 10, color: "#64748b", marginBottom: 6 }}>History only. It has carried over weakly (schools 20% or more above their seed's price were typically 2–7% above it the next time), so it is not used in the likely price or the advice.</div>
             {overpriced.length > 0 && (
               <div style={{ marginBottom: 8 }}>
-                <div style={{ fontSize: 10, color: "#f97316", fontWeight: 600, marginBottom: 4 }}>NAME TAX — These schools sell above average for their seed:</div>
+                <div style={{ fontSize: 10, color: "#f97316", fontWeight: 600, marginBottom: 4 }}>Sold above their seed's usual price in past years:</div>
                 <div style={{ fontSize: 11, color: "#94a3b8" }}>
                   {overpriced.map(sp => (
                     <div key={sp.name} style={{ display: "flex", justifyContent: "space-between", padding: "1px 0" }}>
                       <span>{sp.name} <span style={{ color: "#475569" }}>({sp.count}x, avg seed {sp.avgSeed.toFixed(0)})</span></span>
-                      <span style={{ color: "#f97316", fontFamily: "'DM Mono', monospace" }}>+{(sp.avgPremium * 100).toFixed(0)}%{sp.loyalBidder ? ` (${sp.loyalBidder})` : ""}</span>
+                      <span style={{ color: "#f97316", fontFamily: "'DM Mono', monospace" }}>+{(sp.avgPremium * 100).toFixed(0)}%</span>
                     </div>
                   ))}
                 </div>
@@ -7214,7 +7043,7 @@ function CheatsheetTab({ regionEVs, disagreements, results, sold, pot, payouts, 
             )}
             {underpriced.length > 0 && (
               <div>
-                <div style={{ fontSize: 10, color: "#22c55e", fontWeight: 600, marginBottom: 4 }}>STEALTH VALUE — These schools sell below average for their seed:</div>
+                <div style={{ fontSize: 10, color: "#22c55e", fontWeight: 600, marginBottom: 4 }}>Sold below their seed's usual price in past years:</div>
                 <div style={{ fontSize: 11, color: "#94a3b8" }}>
                   {underpriced.map(sp => (
                     <div key={sp.name} style={{ display: "flex", justifyContent: "space-between", padding: "1px 0" }}>

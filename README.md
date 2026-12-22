@@ -202,7 +202,7 @@ Three checks that adjust deep-run probabilities based on team profile. These sta
 | ⚖️ Balance | Both ranks ≤ 40, gap ≤ 20 | +5% | Can win shootouts AND grind-it-out games |
 | 🎲 Lopsided | One rank ≤ 15, other > 60 | −12% | One-dimensional teams underperform in tournament |
 
-Several other badges are **display-only** (no EV adjustment): 🍀 Lucky, 📐 Trapezoid, 🛡️ Elite Defense, 🔄 Returning, ⬆️/⬇️ Over/Underseeded, 🔀 Source Disagreement. These are shown as context for bidding decisions but don't change the math — KenPom probs already capture most of these signals.
+Several other badges are **display-only** (no EV adjustment): 🍀 Lucky, 📐 Trapezoid, 🛡️ Elite Defense, ⬆️/⬇️ Over/Underseeded, 🔀 Source Disagreement. These are shown as context for bidding decisions but don't change the math — KenPom probs already capture most of these signals.
 
 ### Stage 3: Round EVs
 
@@ -321,9 +321,16 @@ For a room whose prices have been a better guide than a discount. It is off by d
 - **Value floor** — Skips teams expected to sell at or above their EV
 
 ### Likely Selling Price
-- **What it is** — The price a team is expected to go for: an even geometric mix of what the room usually pays for its seed (with the school's brand premium) and the model's value. With no history file it is the model's value
-- **Why the mix** — Rooms pay more for the better team within a seed, so the seed average alone misses. Over every 2021–2026 sale, the typical miss was 25% (Jay) and 27% (Danny) with the seed average, 19% and 22% with the mix
+- **What it is** — The price a team is expected to go for: an even geometric mix of what the room usually pays for its seed and the model's value. With no history file it is the model's value
+- **Why the mix** — Rooms pay more for the better team within a seed, so the seed average alone misses. Over every 2021–2026 sale, the typical miss was 23% (Jay) and 25% (Danny) with the seed average alone, 19% and 21% with the mix
 - **Shows total cost, total EV, remaining budget**
+- **No school premium** — A school's past premium over its seed's usual price is no longer applied. It carries over weakly (schools 20% or more above their seed's price were typically 2–7% above it the next time) and the guess was no more accurate with it. The cheat sheet still lists past prices by school as history
+
+### Bidding Strategy Card
+- **Reads the room's own prices** — With a history file loaded, each card says what this room has usually paid for the seed at the current pot, the team's value, and the price it is likely to go for. The card is **VALUE** when that likely price is 90% of value or less, **FAIR** up to the max bid, and **PATIENCE** when the room usually pays more than your max. Without a history file it says so and falls back to a standard card
+- **What it replaced** — Fixed claims by seed that did not hold up against the 2021–2026 sales. "Seeds 6–9 sell 24–31% below fair value" (they sold at 93% of value in Jay's room and 103% in Danny's), "seeds 3–5 sell 15–24% below" (99% and 101%), and "16-seeds sell for 20x fair value" (96% and 83%, and they returned +38% and +59% once the blowout bonus is counted). 16-seeds are no longer marked PASS; their card notes that most of the value is the blowout bonus
+- **Opening bids** — Unchanged: the same fraction of value by seed band as before
+- **Signals removed** — Three signals were tested and dropped from the advice. *Loyal bidder*: named for 13 teams across both rooms, and that person bought the team once. *Returning team*: over 15 tournaments, returning teams won 0.01 games more than the model expected and new teams 0.02 fewer. *Name tax / stealth*: see "No school premium" above. A team's rating trend over the four weeks before Selection Sunday was also tested (16 tournaments) and showed no link to results, so it was not added
 
 ### Impact Tab (What-If Analysis)
 - **Before/After portfolio comparison** — Shows how buying the current team would change:

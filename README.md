@@ -20,8 +20,10 @@ For a real auction, see [Full Setup](#full-setup-for-a-real-auction) below.
 
 | File | Purpose |
 |------|---------|
-| `calcutta_dashboard.html` | The dashboard — double-click to run, no install needed |
-| `calcutta_dashboard.jsx` | React source (for Vite/dev server) |
+| `calcutta_dashboard.html` | The dashboard — double-click to run, no install needed. **Generated — do not edit by hand** |
+| `calcutta_dashboard.jsx` | **The source.** Edit this, then run `python scripts/build_dashboard.py` to rebuild the HTML |
+| `calcutta_dashboard.template.html` | HTML shell the build script wraps around the source |
+| `build_dashboard.py` | Build script: puts the JSX into the template and writes calcutta_dashboard.html |
 | `build_teams_csv.py` | Data scraper — pulls ratings, odds, and probabilities automatically |
 | `auctionpro_scraper.js` | Live feed — paste into AuctionPro console for real-time sync |
 | `bracket_template.csv` | Template for 64-team bracket (fill in after Selection Sunday) |
@@ -83,16 +85,18 @@ python build_teams_csv.py --help
 One row with your group's payout structure:
 
 ```csv
-pot_size,payout_r64,payout_r32,payout_s16,payout_e8,payout_f4,payout_champ,bonus_womens_champ,bonus_biggest_blowout
-5000,0.025,0.05,0.10,0.15,0.225,0.45,0.02,0.01
+pot_size,payout_r64,payout_r32,payout_s16,payout_e8,payout_f4,payout_champ,bonus_womens_champ,bonus_biggest_blowout,bonus_heartbreaker
+12200,0.0075,0.0134375,0.0225,0.035,0.0525,0.07,0.01,0.02,0.02
 ```
 
 Payouts can be written either way, and the dashboard works out which you used:
 
-- **Per round** (as above) — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.025` means the 32 first-round winners share 2.5% of the pot.
-- **Per winning team** — the share each winner gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot.
+- **Per winning team** (as above) — the share of the pot each winner of that round gets. `payout_r64` of `0.0075` means every first-round winner gets 0.75% of the pot. Across the field, Σ payout × winners in the round (32, 16, 8, 4, 2, 1) plus the bonuses should come to 100%: above, 95% in rounds + 5% in bonuses.
+- **Per round** — the share of the pot the whole round pays, split among that round's winners. `payout_r64` of `0.24` means the 32 first-round winners share 24% of the pot.
 
-The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round shares already add up to 100% and there are bonuses as well, the bonuses come off the top. A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
+The Pot Tracker shows the total the rules pay out (rounds + bonuses) so you can check it reads 100%. If the round payouts alone already add up to 100% and there are bonuses as well, in either format, the bonuses come off the top (rounds are scaled down to leave room for them). A config that pays out more than the pot is refused with a message, and one that pays out less than 85% of it loads with a warning, since that is usually a mistyped number.
+
+An optional last column, `discount_caution`, turns on **room caution** for a group (`1` = on). See [Room caution](#room-caution) below.
 
 ### Step 5: Open the dashboard
 
@@ -198,7 +202,7 @@ Three checks that adjust deep-run probabilities based on team profile. These sta
 | ⚖️ Balance | Both ranks ≤ 40, gap ≤ 20 | +5% | Can win shootouts AND grind-it-out games |
 | 🎲 Lopsided | One rank ≤ 15, other > 60 | −12% | One-dimensional teams underperform in tournament |
 
-Several other badges are **display-only** (no EV adjustment): 🍀 Lucky, 📐 Trapezoid, 🛡️ Elite Defense, 🔄 Returning, ⬆️/⬇️ Over/Underseeded, 🔀 Source Disagreement. These are shown as context for bidding decisions but don't change the math — KenPom probs already capture most of these signals.
+Several other badges are **display-only** (no EV adjustment): 🍀 Lucky, 📐 Trapezoid, 🛡️ Elite Defense, ⬆️/⬇️ Over/Underseeded, 🔀 Source Disagreement. These are shown as context for bidding decisions but don't change the math — KenPom probs already capture most of these signals.
 
 ### Stage 3: Round EVs
 
@@ -218,17 +222,20 @@ Only schools with women's tournament contenders get non-zero values.
 **Biggest Blowout Bonus** (`bonus_biggest_blowout`)
 This is a **consolation prize** — it goes to the team that **LOSES** by the largest margin in Round of 64.
 
-The model computes P(team suffers biggest blowout) using:
-- P(loses R64) × expected margin of defeat²
-- Softmax across all 32 R64 games
-- 16-seeds facing 1-seeds dominate (99% chance of losing by ~22 points)
-- Makes 16-seeds worth $10–14 instead of ~$0.05
+Each first-round game's margin is modelled as normal: the expected margin comes from the rating gap when both teams have ratings (0.76 points per rating point, fitted to 2021–2026 games), otherwise from that seed matchup's history (1985–2026), with the spread real games show (about 11–12 points). A team gets the bonus when it loses and its margin of defeat beats every other game's.
+
+- A 16-seed got this bonus in 29 of 41 tournaments (71%); the model gives the four 16-seeds about 70%
+- With ratings, the weakest 16-seed against the strongest 1-seed is the favourite: in 2026 Prairie View A&M/Lehigh was valued at about $48 of a $244 bonus (Jay's room), and won it
+- Counted this way, 16-seeds sell for about what they are worth in both rooms; 13–15 seeds are the overpriced long shots
+
+**Heartbreaker Bonus** (`bonus_heartbreaker`)
+Paid to a team knocked out by a buzzer-beater, split if there are several. Both groups have paid it about once a tournament since adding it. For each round the model takes the chance a team loses that game by 3 points or fewer (about 11 such games a tournament), scales that to one buzzer-beater a tournament, and allows for years with none. It is worth only a few dollars per team, so it barely moves any bid.
 
 ### Stage 5: Final EV
 
 ```
-totalEV = sum(roundEVs) + womensEV + blowoutEV
-maxBid  = totalEV × 0.85   (15% risk discount)
+totalEV = sum(roundEVs) + womensEV + blowoutEV + heartbreakerEV
+maxBid  = totalEV × 1.15   (the walk-away price; see "Max bid" below)
 ```
 
 ---
@@ -243,17 +250,25 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 
 ### Team Analysis (per team)
 - **Expected Value** — Dollar EV from ensemble model
-- **Max Bid** — EV × 85% risk discount
+- **Max Bid** — EV × 115%, the walk-away price (see below)
 - **Win Championship %** — Blended title probability
 - **Breakeven Round** — Minimum round to recover purchase price, with probability
-- **Bonus EV** — Women's champion + blowout consolation breakdown
+- **Bonus EV** — Women's champion, blowout consolation and heartbreaker breakdown
 - **Round-by-Round Probabilities** — Bar chart with cumulative payout at each round
 - **KenPom Profile Badges** — Championship profile, trapezoid, balance, luck, disagreement
 - **Net Profile Adjustment** — Shows exact % impact on deep-run probability
 
 ### Verdict System
-- **Color-coded verdict bar** — GREAT VALUE / GOOD VALUE / FAIR PRICE / OVERPAYING / TOO RICH
+- **Color-coded verdict bar** — GREAT VALUE / GOOD VALUE / FAIR PRICE / FULL PRICE / OVER YOUR MAX / TOO RICH
 - **Visual position indicator** — Shows bid position between $0, EV, and max bid
+
+### Max bid (walk-away price)
+- **What it is** — 115% of a team's EV. The header shows it as **MAX**: green while the bid is at or under EV, yellow from EV up to the max, red past it (**OVER YOUR NUMBER**). The verdict reads FAIR PRICE up to EV, FULL PRICE from EV to the max, then OVER YOUR MAX
+- **Why 115%** — Each 2022–2026 auction in both rooms was replayed in 300 random sale orders, using the value the dashboard would have shown when each team sold (pot projected from last year's pot and the sales so far, bonuses included) and the payouts actually made. Teams bought at or under 115% of that value returned +10% in Jay's room and +18% in Danny's, and that group made money in 7 of the 8 auctions. Teams bought at 115–130% about broke even (+7%, −2%). Teams bought above 130% lost about half their price (−45%, −57%). The old max, 85% of EV, would have skipped the 85–115% band, which returned +15% (Jay) and +11% (Danny)
+- **It is a ceiling** — About 36 to 40 of the 64 teams a year sell at or under it. Opening bids and the price assumed for suggestions still start from 85% of EV
+- **Early in the auction the max is soft** — The max scales with the pot, and the pot is a projection until teams sell. The line under MAX shows the 90% range (for example `pot ±42% → max $125–$309`) and turns amber while that range is wider than the 15% margin. In the same replays the pot shown was within 15% of the final in 73% of cases after 4 sales, 92% after 10, 97% after 16 and 99% after 20. In Danny's 2026 auction the pot started at $11,000 and finished at $7,671: for the first eight sales every value on screen was 17–43% too high
+- **The pot a bid needs** — With a bid entered and the pot still unsettled, a line under MAX reads `bid needs a $8,801+ pot · room hit that 1 of 3 yrs`: the final pot at which that bid is exactly the max, and how often the room's past pots reached it. Green means the bid is fine even at the low end of the pot's range, amber that it depends on the pot, red that it is over even at the high end. A blanket rule of holding back early was tested and not adopted: basing early maxes on a pessimistic pot cut buys in the first 10 sales from about 5 to 3 per auction, the teams it skipped returned +13%, and the whole-auction return stayed at +12%
+- **Limits** — Eight auctions, and the 115% line was chosen after looking at them. The returns by band move a lot from year to year
 
 ### Portfolio Management
 - **My Teams list** — All purchased teams with paid price, edge, and +/− display
@@ -280,10 +295,19 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Typical error and 90% range** — Both shrink as more of the field sells
 - **Lock the pot** — Type a pot size and press Lock to use your number for every EV, max bid and simulation; Unlock returns to the projection
 - **Projected vs Base** — Shows HOT/COLD/ON TRACK relative to initial estimate
+- **Starting pot check** — With a history file loaded, the Pot Tracker lists the room's past pots. If `pot_size` is more than 15% above the *cautious start* (the lower of last year's pot and the average of the last three), a banner offers **Start at** that figure or **Keep** yours. Nothing predicts a room's pot well beforehand: last year's pot and the three-year average both miss by 40–50% in a typical year. But across eight past auctions the cautious start was never more than 15% too high, while last year's pot was once, by 39% (Danny 2026: started near $11,000, finished at $7,671, cautious start $6,999). Starting low costs little, because the projection rises as soon as teams sell above it
+
+### Room Caution
+For a room whose prices have been a better guide than a discount. It is off by default, on for a group whose `config.csv` has `discount_caution` set to `1`, and can be switched in the Pot Tracker.
+
+- **What it does** — When a team's price is at or under 80% of what the room has usually paid for that seed (from the history file, scaled to the current pot), the dashboard shows **ROOM IS PASSING** instead of a value verdict, **GOING CHEAP** instead of a steal alert, and a caution note on the bidding strategy. Max bid stays a ceiling
+- **Room price** — With a history file loaded, the verdict bar always shows the bid as a share of the room's usual price for the seed, whether caution is on or not
+- **Why** — In Jay's six auctions (2021–2026), teams sold at or under 80% of the room's usual price for their seed lost money every year: 114 teams, about −21% overall (−15%, −6%, −26%, −6%, −36%, −42%). Same-seed teams picked at random lose money in all six years about 6% of the time, and do this badly overall about 18% of the time, so this is suggestive rather than proven. In Danny's 2023–2026 auctions the same teams returned +15%, so it is off there
+- **Limits** — It needs a history file, and "usual price" assumes payout rules like the history years. It does not find bargains; it stops the dashboard calling a discounted team one
 
 ### Suggestions Engine
 - **Multi-factor scoring** — Ranks unsold teams by:
-  1. EV per dollar at current max bid
+  1. EV per dollar at the target price (EV × 0.85, the price assumed when no bid is entered)
   2. Region diversification (penalizes concentration)
   3. Portfolio hedge value (MC simulation of marginal P(profit) impact)
   4. Market bias (live auction + historical seed pricing patterns)
@@ -292,10 +316,21 @@ maxBid  = totalEV × 0.85   (15% risk discount)
 - **Smart tags** — NEW RGN, VEGAS ↑, HIGH EV, P(+) ↑, FLOOR ↑, BARGAIN, HEDGE ✓, 🏆 CHAMP, 📐 TRAP, 🎲 LOPSIDED, 🍀 LUCKY, 🔀 DISAGREE
 
 ### Budget Optimizer
-- **Greedy knapsack** — Given remaining budget, finds optimal set of teams to target
+- **Greedy knapsack** — Given remaining budget, finds the set of teams with the most EV per dollar of *expected price* (this auction's seed pricing once some of the seed has sold, else the likely price below, else the target price)
 - **Region diversification** — Penalizes 2+ teams in same region
-- **Value floor** — Skips bad-value teams (adjScore < 0.8)
+- **Value floor** — Skips teams expected to sell at or above their EV
+
+### Likely Selling Price
+- **What it is** — The price a team is expected to go for: an even geometric mix of what the room usually pays for its seed and the model's value. With no history file it is the model's value
+- **Why the mix** — Rooms pay more for the better team within a seed, so the seed average alone misses. Over every 2021–2026 sale, the typical miss was 23% (Jay) and 25% (Danny) with the seed average alone, 19% and 21% with the mix
 - **Shows total cost, total EV, remaining budget**
+- **No school premium** — A school's past premium over its seed's usual price is no longer applied. It carries over weakly (schools 20% or more above their seed's price were typically 2–7% above it the next time) and the guess was no more accurate with it. The cheat sheet still lists past prices by school as history
+
+### Bidding Strategy Card
+- **Reads the room's own prices** — With a history file loaded, each card says what this room has usually paid for the seed at the current pot, the team's value, and the price it is likely to go for. The card is **VALUE** when that likely price is 90% of value or less, **FAIR** up to the max bid, and **PATIENCE** when the room usually pays more than your max. Without a history file it says so and falls back to a standard card
+- **What it replaced** — Fixed claims by seed that did not hold up against the 2021–2026 sales. "Seeds 6–9 sell 24–31% below fair value" (they sold at 93% of value in Jay's room and 103% in Danny's), "seeds 3–5 sell 15–24% below" (99% and 101%), and "16-seeds sell for 20x fair value" (96% and 83%, and they returned +38% and +59% once the blowout bonus is counted). 16-seeds are no longer marked PASS; their card notes that most of the value is the blowout bonus
+- **Opening bids** — Unchanged: the same fraction of value by seed band as before
+- **Signals removed** — Three signals were tested and dropped from the advice. *Loyal bidder*: named for 13 teams across both rooms, and that person bought the team once. *Returning team*: over 15 tournaments, returning teams won 0.01 games more than the model expected and new teams 0.02 fewer. *Name tax / stealth*: see "No school premium" above. A team's rating trend over the four weeks before Selection Sunday was also tested (16 tournaments) and showed no link to results, so it was not added
 
 ### Impact Tab (What-If Analysis)
 - **Before/After portfolio comparison** — Shows how buying the current team would change:
@@ -458,12 +493,16 @@ Everything saves to localStorage automatically. If your browser crashes during t
 
 ## Architecture
 
-The dashboard is a single-file React app (~3,900 lines) rendered via Babel in the browser. No build step, no server, no dependencies beyond CDN-hosted React and Babel.
+The dashboard is a single-file React app rendered via Babel in the browser. No server, no dependencies beyond CDN-hosted React and Babel.
+
+**Source of truth:** `dashboard/calcutta_dashboard.jsx`. The HTML is generated by `python scripts/build_dashboard.py`, which puts the JSX into `calcutta_dashboard.template.html`. Never edit the HTML directly; it is overwritten on every build. (The two files used to be kept in step by hand and drifted apart.)
+
+**One winner per game:** each team's round probabilities are normalized across the field so every game, region and the title has exactly one winner (32 first-round winners … one champion). Without this the field's EV came to well over the pot and every max bid was inflated.
 
 All computation happens client-side:
 - Monte Carlo tournament simulation (5,000 sims)
 - Pot projection (ratio of collected to expected share sold, combined with a Normal prior)
-- Portfolio profit distribution (full MC with correlated tournament outcomes)
+- Portfolio profit distribution (full MC with correlated tournament outcomes). Bonuses are drawn in each simulated tournament: the blowout goes to one first-round loser (weighted so each team keeps its blowout odds) and the women's title to one school (from the women's odds); the heartbreaker, a few dollars a team at most, is added at its expected value. Bonuses are paid on current-auction positions only, since a previous auction's portfolio file has no bonus rules
 - Ensemble probability blending (3 sources × 6 rounds × 64 teams)
 
 The AuctionPro scraper is a plain JavaScript IIFE that runs in the browser console and communicates via the standard Web APIs (`postMessage`, `BroadcastChannel`, `fetch`).

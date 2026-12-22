@@ -96,7 +96,7 @@ year,team,seed,price_paid,rounds_won,payout_received,bidder
 2024,Arizona,2,331.0,2,129.13,Rob
 2024,Long Beach St.,15,11.0,0,0,Jimmer
 2024,Houston,1,405.0,2,129.13,Trennon
-2024,Longwood,16,19.0,1,125.98,MoBros
+2024,Longwood,16,19.0,0,125.98,MoBros
 2024,Nebraska,8,56.0,0,0,Faisal
 2024,Texas A&M,9,55.0,1,47.24,MoBros
 2024,Wisconsin,5,109.0,0,0,Tyler
@@ -148,7 +148,7 @@ year,team,seed,price_paid,rounds_won,payout_received,bidder
 2025,UConn,8,141.0,1,80.23,Mocker
 2025,Oklahoma,9,70.0,0,0,Steven
 2025,Memphis,5,95.0,0,0,Faisal
-2025,Colorado State 💔,12,117.0,2,420.15,Joey D
+2025,Colorado State 💔,12,117.0,1,420.15,Joey D
 2025,Maryland,4,296.0,2,219.29,Mocker
 2025,Grand Canyon,13,37.0,0,0,Faisal
 2025,Missouri,6,203.0,0,0,Robot Dave
@@ -160,7 +160,7 @@ year,team,seed,price_paid,rounds_won,payout_received,bidder
 2025,St. John's,2,400.0,1,80.23,Danny
 2025,Omaha,15,20.0,0,0,Faisal
 2025,Duke,1,839.0,4,857.1,Tyler
-2025,Mount St. Mary's,16,39.0,1,213.94,MockerBros
+2025,Mount St. Mary's,16,39.0,0,213.94,MockerBros
 2025,Mississippi State,8,65.0,0,0,Faisal
 2025,Baylor,9,76.0,1,80.23,Mocker
 2025,Oregon,5,141.0,1,80.23,Jimmer
@@ -191,3 +191,67 @@ year,team,seed,price_paid,rounds_won,payout_received,bidder
 2025,Utah State,10,62.0,0,0,Trennon
 2025,Tennessee,2,335.0,3,482.7,Jensen
 2025,Wofford,15,29.0,0,0,Faisal
+2026,Florida,1,450.0,1,57.53,Josh
+2026,Prairie View A&M/Lehigh,16,11.0,0,153.42,Timmy
+2026,Clemson,8,58.0,0,0,Faisal
+2026,Iowa,9,63.0,3,346.15,Robot Dave
+2026,Vanderbilt,5,180.0,1,57.53,Stevie
+2026,McNeese,12,15.0,0,0,Jimmer
+2026,Nebraska,4,150.0,2,157.26,Danny
+2026,Troy,13,18.0,0,0,Pretzel Rob
+2026,North Carolina,6,37.0,0,0,Lannon
+2026,VCU,11,51.0,1,57.53,Trennon
+2026,Illinois,3,269.0,4,614.64,Timmy
+2026,Penn,14,8.0,0,0,Jimmer
+2026,Saint Mary's,7,71.0,0,0,Danny
+2026,Texas A&M,10,27.0,1,57.53,Faisal
+2026,Houston,2,399.0,2,157.26,Trennon
+2026,Idaho,15,9.0,0,0,Jimmer
+2026,Arizona,1,625.0,4,614.64,Josh
+2026,Long Island,16,29.0,0,0,Trennon
+2026,Villanova,8,36.0,0,0,Timmy
+2026,Utah St.,9,50.0,1,57.53,Faisal
+2026,Wisconsin,5,122.0,0,0,Jimmer
+2026,High Point,12,37.0,1,57.53,Pretzel Rob
+2026,Arkansas,4,193.0,2,157.26,Faisal
+2026,Hawaii,13,15.0,0,0,Jimmer
+2026,BYU,6,100.0,0,0,MockerBros
+2026,Texas/NC State,11,68.0,2,157.26,Joey D
+2026,Gonzaga,3,231.0,1,57.53,Faisal
+2026,Kennesaw St.,14,9.0,0,0,Trennon
+2026,Miami (FL),7,101.0,1,57.53,Timmy
+2026,Missouri,10,10.0,0,0,Joey D
+2026,Purdue,2,307.0,3,346.15,Pretzel Rob
+2026,Queens (N.C.),15,8.0,0,0,Trennon
+2026,Duke,1,662.0,3,346.15,Timmy
+2026,Siena,16,12.0,0,0,Timmy
+2026,Ohio St.,8,42.0,0,0,Faisal
+2026,TCU,9,52.0,1,57.53,MockerBros
+2026,St. John's,5,175.0,2,157.26,Robot Dave
+2026,Northern Iowa,12,35.0,0,0,Danny
+2026,Kansas,4,133.0,1,210.95,Stevie
+2026,Cal Baptist,13,13.0,0,0,Joey D
+2026,Louisville,6,174.0,1,57.53,Robot Dave
+2026,South Florida,11,40.0,0,0,Joey D
+2026,Michigan St.,3,225.0,2,157.26,Faisal
+2026,North Dakota St.,14,12.0,0,0,MockerBros
+2026,UCLA,7,134.0,1,57.53,Joey D
+2026,UCF,10,28.0,0,0,Pretzel Rob
+2026,UConn,2,298.0,5,1017.37,Tyler
+2026,Furman,15,6.0,0,0,Stevie
+2026,Michigan,1,691.0,6,1554.34,Danny
+2026,UMBC/Howard,16,13.0,0,0,Jordan
+2026,Georgia,8,27.0,0,0,Trennon
+2026,Saint Louis,9,44.0,1,57.53,Faisal
+2026,Texas Tech,5,118.0,1,57.53,Jimmer
+2026,Akron,12,17.0,0,0,Faisal
+2026,Alabama,4,125.0,2,157.26,Trennon
+2026,Hofstra,13,10.0,0,0,Faisal
+2026,Tennessee,6,94.0,3,346.15,Faisal
+2026,Miami (Ohio)/SMU,11,42.0,0,0,Faisal
+2026,Virginia,3,218.0,1,57.53,Tyler
+2026,Wright St.,14,9.0,0,0,Robot Dave
+2026,Kentucky,7,51.0,1,57.53,Robot Dave
+2026,Santa Clara,10,44.0,0,0,Danny
+2026,Iowa St.,2,365.0,2,157.26,Stevie
+2026,Tennessee St.,15,5.0,0,0,Joey D

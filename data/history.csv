@@ -1,4 +1,68 @@
 year,team,seed,region,bidder,price_paid,rounds_won,payout_received
+2021,Gonzaga,1,EAST,Justin,375.0,5,931.67
+2021,Norfolk St/App St,16,EAST,Wyatt,23.0,0,0
+2021,Oklahoma,8,EAST,JC,56.0,1,49.04
+2021,Missouri,9,EAST,Clow,52.0,0,0
+2021,Creighton,5,EAST,JC,115.0,2,130.76
+2021,UCSB,12,EAST,Ricky,67.0,0,0
+2021,Virginia,4,EAST,Justin,85.0,0,0
+2021,Ohio,13,EAST,Jay,46.0,1,49.04
+2021,USC,6,EAST,Jacobson,111.0,3,277.87
+2021,Wichita St/Drake,11,EAST,Rosko,50.0,0,0
+2021,Kansas,3,EAST,Justin,101.0,1,49.04
+2021,Eastern Washington,14,EAST,Jacobson,23.0,0,0
+2021,Oregon,7,EAST,Monahan,81.0,2,130.76
+2021,VCU,10,EAST,Rosko,50.0,0,0
+2021,Iowa,2,EAST,John,327.0,1,49.04
+2021,Grand Canyon,15,EAST,JC,16.0,0,0
+2021,Michigan,1,WEST,John,351.0,3,277.87
+2021,Mt St. Mary's/Texas Southern,16,WEST,Clow,20.0,0,0
+2021,LSU,8,WEST,Mosconi,72.0,1,49.04
+2021,St. Bonaventure,9,WEST,Donny,46.0,0,0
+2021,Colorado,5,WEST,Brian C,75.0,1,49.04
+2021,Georgetown,12,WEST,Wyatt,38.0,0,0
+2021,Florida State,4,WEST,Trevor,110.0,2,130.76
+2021,UNC Greensboro,13,WEST,Jay,40.0,0,0
+2021,BYU,6,WEST,JC,81.0,0,0
+2021,Michigan St./UCLA,11,WEST,Donny,70.0,4,539.39
+2021,Texas,3,WEST,Tim,160.0,0,0
+2021,Abilene Christian,14,WEST,Justin,22.0,1,49.04
+2021,Uconn,7,WEST,JC,100.0,0,0
+2021,Maryland,10,WEST,Jay,65.0,1,49.04
+2021,Alabama,2,WEST,Christian/Joey,293.0,2,130.76
+2021,Iona,15,WEST,Wyatt,30.0,0,0
+2021,Baylor,1,SOUTH,Wyatt,500.0,6,1454.71
+2021,Hartford,16,SOUTH,Mosconi,25.0,0,0
+2021,UNC,8,SOUTH,Andrew T,57.0,0,0
+2021,Wisconsin,9,SOUTH,JC,65.0,1,49.04
+2021,Villanova,5,SOUTH,John,58.0,2,130.77
+2021,Winthrop,12,SOUTH,TJ,29.0,0,0
+2021,Purdue,4,SOUTH,Jacobson,161.0,0,0
+2021,North Texas,13,SOUTH,Wyatt,29.0,1,49.04
+2021,Texas Tech,6,SOUTH,JC,129.0,1,49.04
+2021,Utah State,11,SOUTH,Andrew M,51.0,0,0
+2021,Arkansas,3,SOUTH,Jay,88.0,3,277.87
+2021,Colgate,14,SOUTH,Jacobson,28.0,0,0
+2021,Florida,7,SOUTH,Mosconi,61.0,1,49.04
+2021,Virginia Tech,10,SOUTH,Andrew T,43.0,0,0
+2021,Ohio State,2,SOUTH,TK,230.0,0,0
+2021,Oral Roberts,15,SOUTH,Jacobson,32.0,2,130.76
+2021,Illinois,1,MIDWEST,TJ,504.0,1,49.04
+2021,Drexel,16,MIDWEST,Wyatt,28.0,0,0
+2021,Loyola,8,MIDWEST,Ricky,75.0,2,130.76
+2021,Georgia Tech,9,MIDWEST,Kevin,48.0,0,0
+2021,Tennessee,5,MIDWEST,TJ,76.0,0,0
+2021,Oregon State,12,MIDWEST,Jacobson,33.0,3,277.87
+2021,Oklahoma State,4,MIDWEST,Donny,205.0,1,49.04
+2021,Liberty,13,MIDWEST,Wyatt,30.0,0,0
+2021,San Diego State,6,MIDWEST,Jacobson,62.0,0,0
+2021,Syracuse,11,MIDWEST,Andrew T,74.0,2,130.76
+2021,West Virginia,3,MIDWEST,Christian/Joey,168.0,1,49.04
+2021,Morehead State,14,MIDWEST,Wyatt,36.0,0,0
+2021,Clemson,7,MIDWEST,Roney,41.0,0,0
+2021,Rutgers,10,MIDWEST,Danny M,61.0,1,49.04
+2021,Houston,2,MIDWEST,Kevin,340.0,4,539.39
+2021,Cleveland State,15,MIDWEST,Ricky,20.0,0,0
 2022,Gonzaga,1,WEST,Roma/Danny,769.0,2,241.3
 2022,Georgia St,16,WEST,JC,70.0,0,0
 2022,Boise St,8,WEST,Monahan,91.0,0,0
@@ -255,3 +319,67 @@ year,team,seed,region,bidder,price_paid,rounds_won,payout_received
 2025,Utah St.,10,MIDWEST,Drent,52.0,0,0
 2025,Tennessee*,2,MIDWEST,Tim,456.0,3,512.78
 2025,Wofford,15,MIDWEST,Wyatt,40.0,0,0
+2026,Duke,1,EAST,Justin,1111.0,3,490.02
+2026,Siena,16,EAST,Kevin H,26.0,0,0
+2026,Ohio St.,8,EAST,Daniel M,92.0,0,0
+2026,TCU,9,EAST,David,60.0,1,84.61
+2026,St. John's,5,EAST,Kevin B,250.0,2,236.2
+2026,Northern Iowa,12,EAST,Clow,41.0,0,0
+2026,Kansas,4,EAST,John,201.0,1,84.61
+2026,Cal Baptist,13,EAST,Jay,20.0,0,0
+2026,Louisville,6,EAST,Daniel M,141.0,1,84.61
+2026,South Florida,11,EAST,Drent,55.0,0,0
+2026,Michigan St.,3,EAST,Drent,320.0,2,236.2
+2026,North Dakota St.,14,EAST,Jay,21.0,0,0
+2026,UCLA,7,EAST,Daniel M,180.0,1,84.61
+2026,UCF,10,EAST,Jay,55.0,0,0
+2026,UConn,2,EAST,Donny,475.0,5,1477.11
+2026,Furman,15,EAST,Clow,29.0,0,0
+2026,Florida,1,SOUTH,Roma,699.0,1,84.61
+2026,Prairie View A&M/Lehigh,16,SOUTH,Kevin H,31.0,0,0
+2026,Clemson,8,SOUTH,Donny,49.0,0,0
+2026,Iowa,9,SOUTH,Jay,80.0,3,490.02
+2026,Vanderbilt,5,SOUTH,John,250.0,1,84.61
+2026,McNeese,12,SOUTH,Kevin H,54.0,0,0
+2026,Nebraska,4,SOUTH,Donny,168.0,2,236.2
+2026,Troy,13,SOUTH,Kevin H,28.0,0,0
+2026,North Carolina,6,SOUTH,David,98.0,0,0
+2026,VCU,11,SOUTH,Kevin H,81.0,1,84.61
+2026,Illinois,3,SOUTH,Andrew M,462.0,4,884.86
+2026,Penn,14,SOUTH,Clow,25.0,0,0
+2026,Saint Mary's,7,SOUTH,Donny,72.0,0,0
+2026,Texas A&M,10,SOUTH,Daniel M,52.0,1,84.61
+2026,Houston,2,SOUTH,Wyatt,605.0,2,236.2
+2026,Idaho,15,SOUTH,Kevin H,11.0,0,0
+2026,Arizona,1,WEST,Tim,990.0,4,884.86
+2026,Long Island,16,WEST,Kevin H,30.0,0,0
+2026,Villanova,8,WEST,David,55.0,0,0
+2026,Utah St.,9,WEST,Daniel M,75.0,1,84.61
+2026,Wisconsin,5,WEST,Donny,172.0,0,0
+2026,High Point,12,WEST,TJ,33.0,1,84.61
+2026,Arkansas,4,WEST,Jay,204.0,2,236.2
+2026,Hawaii,13,WEST,Drent,20.0,0,0
+2026,BYU,6,WEST,Clow,72.0,0,0
+2026,Texas/NC State,11,WEST,Donny,70.0,2,236.2
+2026,Gonzaga,3,WEST,Brian C,304.0,1,84.61
+2026,Kennesaw St.,14,WEST,Jay,17.0,0,0
+2026,Miami (FL),7,WEST,Monahan,82.0,1,84.61
+2026,Missouri,10,WEST,Andrew M,31.0,0,0
+2026,Purdue,2,WEST,Drent,489.0,3,490.02
+2026,Queens (N.C.),15,WEST,Kevin H,16.0,0,0
+2026,Michigan,1,MIDWEST,Monahan,824.0,6,2266.78
+2026,UMBC/Howard,16,MIDWEST,Kevin H,33.0,0,0
+2026,Georgia,8,MIDWEST,David,91.0,0,0
+2026,Saint Louis,9,MIDWEST,Monahan,71.0,1,84.61
+2026,Texas Tech,5,MIDWEST,Jay,207.0,1,84.61
+2026,Akron,12,MIDWEST,Kevin H,40.0,0,0
+2026,Alabama,4,MIDWEST,Justin,255.0,2,236.2
+2026,Hofstra,13,MIDWEST,Kevin H,29.0,0,0
+2026,Tennessee,6,MIDWEST,Andrew M,135.0,3,490.02
+2026,Miami (Ohio)/SMU,11,MIDWEST,Wyatt,62.0,0,0
+2026,Virginia,3,MIDWEST,David,287.0,1,84.61
+2026,Wright St.,14,MIDWEST,Drent,30.0,0,0
+2026,Kentucky,7,MIDWEST,Daniel M,95.0,1,84.61
+2026,Santa Clara,10,MIDWEST,Wyatt,84.0,0,0
+2026,Iowa St.,2,MIDWEST,TJ,508.0,2,236.2
+2026,Tennessee St.,15,MIDWEST,Jay,28.0,0,0

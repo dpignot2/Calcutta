@@ -111,20 +111,54 @@
     }
   }
 
+  // ── State ──
+  var knownSales = {};
+  var knownSaleDetails = {};  // name → full sale msg, for replay on (re)connect
+  var pollCount = 0;
+  var consecutiveFailures = 0;
+  var lastPollOk = 0;         // timestamp of last successful items poll
+  var lastLiveItem = null;
+  var lastBidAmount = 0;
+  var lastBidId = null;
+
+  // Replay every known sale. Called when the dashboard announces itself —
+  // the dashboard may have loaded AFTER initialSync fired (it's a large
+  // Babel-compiled page), and postMessage to a not-yet-listening document
+  // is silently dropped. Without this replay those sales were lost forever
+  // because knownSales dedupe stops the poll from ever re-sending them.
+  function replayKnownSales(reason) {
+    var names = Object.keys(knownSaleDetails);
+    if (names.length === 0) return;
+    console.log("%c🔁 Replaying " + names.length + " known sales (" + reason + ")", "color: #a5b4fc");
+    for (var i = 0; i < names.length; i++) send(knownSaleDetails[names[i]]);
+  }
+
   // Listen for dashboard announcing itself
   window.addEventListener("message", function(event) {
     if (event.data && event.data.type === "calcutta-dashboard-ready") {
       window._calcuttaDashboard = event.source;
       console.log("%c📺 Dashboard connected!", "color: #22c55e; font-weight: bold");
+      replayKnownSales("dashboard ready");
     }
   });
 
-  // ── State ──
-  var knownSales = {};
-  var pollCount = 0;
-  var lastLiveItem = null;
-  var lastBidAmount = 0;
-  var lastBidId = null;
+  function recordSale(item, price) {
+    var isMine = MY_USER_ID && item.winner_id === MY_USER_ID;
+    var msg = { type: "sale", team: item.name, price: price, buyer: item.winner, isMine: isMine };
+    knownSales[item.name] = price;
+    knownSaleDetails[item.name] = msg;
+    send(msg);
+    return isMine;
+  }
+
+  // Sanity-check the items payload. If AuctionPro changes their API shape
+  // this fails LOUDLY instead of silently doing nothing.
+  function validItems(items) {
+    if (Array.isArray(items)) return items;
+    if (items && Array.isArray(items.items)) return items.items; // wrapped shape
+    console.error("%c❌ Unexpected /items.json shape — AuctionPro API may have changed. Feed is NOT updating.", "color: #ef4444; font-weight: bold", items);
+    return null;
+  }
 
   function authHeaders() {
     var t = document.cookie.match(/token=([^;]+)/);
@@ -136,21 +170,41 @@
   console.log("%c   Auction ID: " + AUCTION_ID, "color: #94a3b8");
   console.log("%c   User ID:    " + MY_USER_ID, "color: #94a3b8");
   console.log("%c   API:        " + ITEMS_URL, "color: #94a3b8");
+  if (!MY_USER_ID) {
+    console.warn("%c⚠️ No user ID detected — your own purchases will NOT auto-mark as yours. Fix with: calcuttaSetUser(yourNumericId)", "color: #eab308; font-weight: bold");
+  }
   console.log("");
 
   // ── Heartbeat ──
-  window._calcuttaPingId = setInterval(function() { send({ type: "ping" }); }, PING_INTERVAL);
+  // Only ping while the data feed is actually healthy. The old version pinged
+  // unconditionally, so the dashboard's LIVE badge stayed green while polling
+  // was dead (401, API change, etc.) — the operator's only health signal lied
+  // exactly when things broke. No recent successful poll → no ping → badge
+  // drops and the dashboard shows its feed-lost warning.
+  window._calcuttaPingId = setInterval(function() {
+    if (lastPollOk && Date.now() - lastPollOk < POLL_INTERVAL * 3) {
+      send({ type: "ping" });
+    }
+  }, PING_INTERVAL);
 
   // ── Poll ──
   async function poll() {
     try {
       var resp = await fetch(ITEMS_URL, { credentials: "same-origin", headers: authHeaders() });
       if (!resp.ok) {
-        if (pollCount % 10 === 0) console.warn("⚠️ API returned " + resp.status);
+        consecutiveFailures++;
+        // Warn on the 1st failure, then every 10th (the old pollCount % 10
+        // check froze during outages because pollCount only grew on success)
+        if (consecutiveFailures === 1 || consecutiveFailures % 10 === 0) {
+          console.warn("⚠️ API returned " + resp.status + " (" + consecutiveFailures + " consecutive failures — feed is stale)");
+        }
         return;
       }
-      var items = await resp.json();
+      var items = validItems(await resp.json());
+      if (!items) { consecutiveFailures++; return; }
       pollCount++;
+      consecutiveFailures = 0;
+      lastPollOk = Date.now();
 
       for (var i = 0; i < items.length; i++) {
         var item = items[i];
@@ -159,9 +213,7 @@
           if (price <= 0) continue;
           if (knownSales[item.name] === price) continue;
 
-          knownSales[item.name] = price;
-          var isMine = MY_USER_ID && item.winner_id === MY_USER_ID;
-          send({ type: "sale", team: item.name, price: price, buyer: item.winner, isMine: isMine });
+          var isMine = recordSale(item, price);
           console.log(
             "%c🔔 SOLD: " + item.name + " → $" + price + " [" + item.winner + "]" + (isMine ? " ★YOU" : ""),
             "color: " + (isMine ? "#22c55e" : "#eab308") + "; font-weight: bold"
@@ -175,9 +227,10 @@
         console.log("%c📊 " + sc + "/" + items.length + " sold | Pot: $" + pot.toFixed(0), "color: #64748b");
       }
 
-      // Compute per-bidder spending totals and send to dashboard
+      // Compute per-bidder spending totals and send to dashboard.
+      // Only send when there's actual data — an empty payload from a bad
+      // poll used to wipe the dashboard's bidder-spending panel.
       var bidderTotals = {};
-      var bidderTeams = {};
       for (var b = 0; b < items.length; b++) {
         var bi = items[b];
         if (bi.price != null && bi.winner != null && bi.winner_id != null) {
@@ -192,7 +245,9 @@
           bidderTotals[bid].teamList.push({ name: bi.name, price: bp });
         }
       }
-      send({ type: "bidder_totals", bidders: bidderTotals, myId: MY_USER_ID });
+      if (Object.keys(bidderTotals).length > 0) {
+        send({ type: "bidder_totals", bidders: bidderTotals, myId: MY_USER_ID });
+      }
 
       // Send upcoming auction queue (unsold items in order)
       var upcoming = items
@@ -214,21 +269,23 @@
     console.log("%c🔄 Syncing...", "color: #a5b4fc");
     try {
       var resp = await fetch(ITEMS_URL, { credentials: "same-origin", headers: authHeaders() });
-      var items = await resp.json();
+      var items = validItems(await resp.json());
+      if (!items) return;
+      lastPollOk = Date.now();
       var existing = 0, pot = 0;
       for (var i = 0; i < items.length; i++) {
         var item = items[i];
         if (item.price != null && item.winner != null) {
           var price = parseFloat(item.price);
           if (price <= 0) continue;
-          knownSales[item.name] = price;
+          recordSale(item, price);
           existing++;
           pot += price;
-          send({ type: "sale", team: item.name, price: price, buyer: item.winner, isMine: MY_USER_ID && item.winner_id === MY_USER_ID });
         }
       }
       send({ type: "ping" });
       console.log("%c✅ Synced " + existing + " sales ($" + pot.toFixed(0) + ")", "color: #22c55e; font-weight: bold");
+      console.log("%c   (If the dashboard was still loading, sales auto-replay when it connects.)", "color: #64748b");
       console.log("");
     } catch (e) { console.error("Sync failed:", e); }
   }
@@ -279,8 +336,16 @@
 
   // ── Manual helpers ──
   window.calcuttaSale = function(team, price, isMine) {
-    send({ type: "sale", team: team, price: price, isMine: !!isMine });
-    console.log("%c📤 " + team + " → $" + price, "color: #22c55e");
+    var p = parseFloat(price);
+    if (!(p > 0)) { console.error("Bad price: " + price); return; }
+    var msg = { type: "sale", team: team, price: p, isMine: !!isMine };
+    knownSaleDetails[team] = msg;
+    send(msg);
+    console.log("%c📤 " + team + " → $" + p, "color: #22c55e");
+  };
+  window.calcuttaSetUser = function(id) {
+    MY_USER_ID = parseInt(id);
+    console.log("%c👤 User ID set to " + MY_USER_ID + " — future sales by you will auto-mark as yours", "color: #22c55e");
   };
   window.calcuttaStop = function() {
     clearInterval(window._calcuttaPollId);

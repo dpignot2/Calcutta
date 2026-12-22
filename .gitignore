@@ -1,0 +1,4 @@
+# Paid KenPom subscriber data: never commit (this repository is public)
+data/kenpom_history/
+# Downloaded ratings archives used by scripts/backtest
+data/backtest_cache/

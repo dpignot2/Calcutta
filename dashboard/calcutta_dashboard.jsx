@@ -319,13 +319,85 @@ function historicalMatchupRate(seedA, seedB) {
   return winProbability(syntheticRating(seedA), syntheticRating(seedB));
 }
 
+// How well a Final Four pairing has to fit the KenPom odds before it is trusted.
+// Over 2022-2026 the real pairing missed by 0.002 at most and the next best by 0.04 to 0.08.
+const FINAL_FOUR_FIT = 0.01;
+const FINAL_FOUR_MARGIN = 0.02;
+
+/**
+ * The four regions in bracket order: the first two meet in one Final Four game
+ * and the last two in the other.
+ *
+ * With KenPom round odds loaded for the whole field, the pairing is read from
+ * them. One team from each half of the bracket reaches the final, so the two
+ * regions in a half have chances of reaching the final that add up to 1; the
+ * pairing where both halves do is the real one. If no pairing clearly fits, or
+ * there are no odds, the regions pair in the order the teams file lists them:
+ * first with second, third with fourth.
+ *
+ * (The pairing used to follow the order the four 1-seeds' names sort in, which
+ * matched the real bracket in none of the 2022-2026 tournaments.)
+ */
+function finalFourRegionOrder(allTeams) {
+  // Order the teams file lists the regions in (regionOrder is set when the bracket
+  // loads). Teams without it count in the order they appear.
+  const position = new Map();
+  allTeams.forEach((t, i) => {
+    const p = Number.isFinite(t.regionOrder) ? t.regionOrder : allTeams.length + i;
+    if (!position.has(t.region) || p < position.get(t.region)) position.set(t.region, p);
+  });
+  const listed = [...position.keys()].sort((a, b) => position.get(a) - position.get(b));
+  if (listed.length !== 4) return listed;
+  if (!allTeams.every((t) => t.kenpom_probs && t.kenpom_probs.length >= 6)) return listed;
+
+  const reachFinal = {};
+  for (const t of allTeams) reachFinal[t.region] = (reachFinal[t.region] || 0) + (t.kenpom_probs[4] || 0);
+  const [first, ...rest] = listed;
+  const options = rest.map((partner) => {
+    const others = rest.filter((r) => r !== partner);
+    const misfit = Math.abs(reachFinal[first] + reachFinal[partner] - 1)
+      + Math.abs(reachFinal[others[0]] + reachFinal[others[1]] - 1);
+    return { order: [first, partner, ...others], misfit };
+  }).sort((a, b) => a.misfit - b.misfit);
+  const clear = options[0].misfit <= FINAL_FOUR_FIT && options[1].misfit - options[0].misfit >= FINAL_FOUR_MARGIN;
+  return clear ? options[0].order : listed;
+}
+
+// A full field's KenPom first-round odds add up to 32 winners. KenPom's own tables came
+// to 31.999-32.001 in 2022-2026, and odds typed to two decimals stay within about 0.05.
+// A First Four slot entered at half its odds is usually 0.1 to 0.2 short.
+const KENPOM_R64_TOLERANCE = 0.08;
+
+/**
+ * Check that the KenPom round odds cover the whole field.
+ *
+ * KenPom lists the two First Four teams of a slot separately, each with its own
+ * chance of winning a first-round game. The slot is sold as one team, so its row
+ * needs both teams' odds added together; entering one team's odds, or their
+ * average, leaves the slot at about half its value. That shows up as the
+ * first-round column adding to less than 32.
+ *
+ * Returns a message, or null when the odds are complete or not loaded.
+ */
+function checkKenpomOdds(allTeams) {
+  if (allTeams.length !== 64) return null;
+  if (!allTeams.every((t) => t.kenpom_probs && t.kenpom_probs.length >= 6)) return null;
+  const winners = allTeams.reduce((s, t) => s + (t.kenpom_probs[0] || 0), 0);
+  if (Math.abs(winners - 32) <= KENPOM_R64_TOLERANCE) return null;
+  const shown = winners.toFixed(1) === "32.0" ? winners.toFixed(2) : winners.toFixed(1);
+  return winners < 32
+    ? `The KenPom first-round odds add up to ${shown} winners; a full field adds up to 32. A First Four slot needs both of its teams' odds added together, in every round column.`
+    : `The KenPom first-round odds add up to ${shown} winners; a full field adds up to 32. Check that the odds are fractions (0.979, not 97.9) and that no team is entered twice.`;
+}
+
 /**
  * Compute bracket-adjusted cumulative advancement probabilities.
  * Uses actual opponents (from bracket structure) instead of average seed rates.
  *
  * For R64-E8: looks up which seeds this team faces from BRACKET_PODS,
  * computes weighted win prob using opponent ratings or seed matchup rates.
- * For F4/Championship: uses top teams from other regions.
+ * For F4/Championship: uses top teams from the region paired with this one
+ * (see finalFourRegionOrder) and then from the other half of the bracket.
  *
  * Blends 80% bracket-specific / 20% historical (BRACKET_WEIGHT) to avoid over-rotating
  * on single-matchup variance.
@@ -373,7 +445,7 @@ function bracketAdjustedRates(team, regionTeams, allRegions) {
 
   // Final Four (round 4): top teams from paired region
   if (allRegions) {
-    const regionNames = Object.keys(allRegions);
+    const regionNames = finalFourRegionOrder(Object.values(allRegions).flat());
     let myIdx = -1;
     for (let i = 0; i < regionNames.length; i++) {
       if (allRegions[regionNames[i]].some(t => t.name === team.name)) { myIdx = i; break; }
@@ -601,11 +673,18 @@ function computeRawTeamModel(team, allTeams) {
   // ── Build base model: KenPom + bracket-adjusted ──
   let baseProbs;
   if (kenpomProbs) {
-    // Calibration (2022-2025, 121 R32 games, 123 R64 games):
-    //   R64: Our logistic model beats KP (log loss 0.4700 vs 0.5819)
-    //   R32: Pure KP best (0.5452), especially for underdogs (4.9% vs 16.3% error)
-    //   S16+: KP well-calibrated (within 5% per bucket)
-    // → R64: our model, R32: 90% KP / 10% bracket, S16+: 70% KP / 30% bracket
+    // R64: our model, R32: 90% KP / 10% bracket, S16+: 70% KP / 30% bracket.
+    //
+    // Backtest, 2022-2026, pre-tournament ratings and KenPom's pre-tournament odds
+    // (scripts/backtest): this blend, the ratings model alone and KenPom's odds alone
+    // predicted games won about equally well (log loss per team 1.059, 1.056, 1.065;
+    // seeds alone 1.077). The gaps are within five tournaments' noise, so the weights
+    // are left as they were. In the first round the two tied (0.487 vs 0.491 per game).
+    //
+    // An earlier note here had the ratings model far ahead in the first round (0.470 vs
+    // 0.582). That does not reproduce with ratings dated before the tournament. Ratings
+    // saved after it already contain the results and flatter the ratings model (1.041
+    // vs 1.093 per team on 2022-2025): never calibrate on those.
     baseProbs = bracketProbs.map((bp, i) => {
       if (i === 0) return bp;                           // R64: our model
       if (i === 1) return kenpomProbs[i] * 0.9 + bp * 0.1; // R32: 90/10 KP
@@ -776,14 +855,14 @@ const ROUND_SEED_PODS = [
  * rawByName: Map(name → probs[6]). Returns Map(name → normalized probs[6]).
  */
 function normalizeFieldProbs(allTeams, rawByName) {
-  // Region order = order regions first appear in allTeams. bracketAdjustedRates
-  // and simulateTournament pair regions 0v1 and 2v3 the same way.
+  // Regions in bracket order: 0v1 and 2v3 meet in the Final Four. bracketAdjustedRates
+  // and simulateTournament pair them the same way.
   const regions = {};
   for (const t of allTeams) {
     if (!regions[t.region]) regions[t.region] = [];
     regions[t.region].push(t);
   }
-  const regionNames = Object.keys(regions);
+  const regionNames = finalFourRegionOrder(allTeams);
 
   const podFor = (regionTeams, seeds) => {
     const pod = regionTeams.filter((t) => seeds.includes(t.seed));
@@ -1437,7 +1516,7 @@ function simulateTournament(allTeams, nSims) {
     if (!regions[t.region]) regions[t.region] = [];
     regions[t.region].push(t);
   }
-  const regionNames = Object.keys(regions);
+  const regionNames = finalFourRegionOrder(allTeams); // 0v1 and 2v3 meet in the Final Four
 
   // Build seed->team lookup per region
   const regionBySeed = {};
@@ -2499,11 +2578,13 @@ function CalcuttaDashboard() {
   const allTeams = useMemo(() => {
     if (!bracket) return [];
     const teams = [];
-    for (const [region, teamList] of Object.entries(bracket.regions)) {
+    // regionOrder: where the region comes in the teams file. Without KenPom odds the
+    // first two regions listed are taken to meet in the Final Four (finalFourRegionOrder).
+    Object.entries(bracket.regions).forEach(([region, teamList], regionOrder) => {
       for (const t of teamList) {
-        teams.push({ ...t, region, id: `(${t.seed}) ${t.name}` });
+        teams.push({ ...t, region, regionOrder, id: `(${t.seed}) ${t.name}` });
       }
-    }
+    });
 
     // Convert womens_vegas_odds → womens_win_prob (de-vigged)
     const withWomensOdds = teams.filter((t) => t.womens_vegas_odds != null);
@@ -2813,6 +2894,7 @@ function CalcuttaDashboard() {
   const bonuses = useMemo(() => bracket?.bonuses || DEFAULT_BONUSES, [bracket]);
   // Payouts in per-winner fractions, whichever convention the config was written in
   const payoutInfo = useMemo(() => normalizePayouts(bracket?.payouts || DEFAULT_PAYOUTS, bonuses), [bracket, bonuses]);
+  const kenpomOddsWarning = useMemo(() => checkKenpomOdds(allTeams), [allTeams]);
   const payouts = payoutInfo.payouts;
   // Starting estimate of the pot (from config). A locked pot (potOverride) replaces the projection below.
   const basePot = useMemo(() => bracket?.pot_size || DEFAULT_POT_SIZE, [bracket]);
@@ -4544,6 +4626,11 @@ function CalcuttaDashboard() {
       {payoutInfo.warning && (
         <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f97316", color: "#fed7aa", fontSize: 12 }}>
           ⚠️ <strong>Check your payouts</strong> — {payoutInfo.warning}
+        </div>
+      )}
+      {kenpomOddsWarning && (
+        <div style={{ padding: "6px 16px", background: "#451a03", borderBottom: "1px solid #f97316", color: "#fed7aa", fontSize: 12 }}>
+          ⚠️ <strong>Check your KenPom odds</strong> — {kenpomOddsWarning}
         </div>
       )}
       {/* Starting pot well above what this room's history supports */}
@@ -7147,12 +7234,18 @@ function BracketTab({ allTeams, results, sold, myTeams, onSelect, portfolioDist 
     regions[t.region].push(t);
   }
 
-  const regionNames = Object.keys(regions);
+  // Bracket order: each row of the grid is one half of the bracket (a Final Four game).
+  const regionNames = finalFourRegionOrder(allTeams);
   // Standard bracket matchup order
   const matchupOrder = [[1,16],[8,9],[5,12],[4,13],[6,11],[3,14],[7,10],[2,15]];
 
   return (
     <div>
+      {regionNames.length === 4 && (
+        <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 8 }}>
+          Final Four: {regionNames[0]} v {regionNames[1]} · {regionNames[2]} v {regionNames[3]}
+        </div>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         {regionNames.map((rn) => {
           const teams = regions[rn].sort((a, b) => a.seed - b.seed);

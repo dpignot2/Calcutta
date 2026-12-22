@@ -445,6 +445,27 @@ def fuzzy_match(name, candidates):
         if name.lower() in c.lower() or c.lower() in name.lower(): return c
     return None
 
+# ── FIRST FOUR ──
+def slot_kenpom_probs(name, kp_probs):
+    """KenPom round odds for one bracket slot.
+
+    KenPom lists the two teams of a First Four slot separately, each with its own
+    chance of winning a first-round game. A slot written "Team A/Team B" in the
+    bracket file is sold as one team, so it gets both teams' odds added together.
+    If either team can't be found the slot is left blank: half a slot's odds would
+    look like a real number and undervalue it.
+    """
+    if not kp_probs: return None
+    if "/" in name:
+        parts = [part.strip() for part in name.split("/") if part.strip()]
+        found = [fuzzy_match(part, kp_probs.keys()) for part in parts]
+        if len(parts) == 2 and all(found) and found[0] != found[1]:
+            return [round(a + b, 6) for a, b in zip(kp_probs[found[0]], kp_probs[found[1]])]
+        print(f"  ⚠️  First Four slot {name}: KenPom odds not found for both teams -- left blank")
+        return None
+    match = fuzzy_match(name, kp_probs.keys())
+    return kp_probs[match] if match else None
+
 # ── BUILD OUTPUT ──
 def build_csv(bracket, ratings, t_luck, odds, womens, kp_probs, output):
     print("\n🔨 Building teams.csv...")
@@ -454,7 +475,11 @@ def build_csv(bracket, ratings, t_luck, odds, womens, kp_probs, output):
               "torvik_rating","kenpom_rating","torvik_adj_o_rank","kenpom_adj_o_rank",
               "torvik_adj_d_rank","kenpom_adj_d_rank"]
     rows = []; m = {"ratings":0,"luck":0,"odds":0,"womens":0,"kenpom":0}; unmatched = []
-    for name, info in sorted(bracket.items(), key=lambda x: (x[1]["region"], x[1]["seed"])):
+    # Regions stay in the order the bracket file lists them. Without KenPom odds the
+    # dashboard takes the first two regions in teams.csv to meet in the Final Four.
+    region_pos = {}
+    for info in bracket.values(): region_pos.setdefault(info["region"], len(region_pos))
+    for name, info in sorted(bracket.items(), key=lambda x: (region_pos[x[1]["region"]], x[1]["seed"])):
         row = {"name": name, "seed": info["seed"], "region": info["region"]}
         # Ratings
         rm = fuzzy_match(name, ratings.keys())
@@ -480,9 +505,8 @@ def build_csv(bracket, ratings, t_luck, odds, womens, kp_probs, output):
         row["vegas_odds"] = odds[om] if om else ""; 
         if om: m["odds"] += 1
         # KenPom probs
-        kp = fuzzy_match(name, kp_probs.keys()) if kp_probs else None
-        if kp:
-            p = kp_probs[kp]
+        p = slot_kenpom_probs(name, kp_probs)
+        if p:
             for i, k in enumerate(["kenpom_r64","kenpom_r32","kenpom_s16","kenpom_e8","kenpom_f4","kenpom_champ"]):
                 row[k] = p[i]
             m["kenpom"] += 1

@@ -139,7 +139,7 @@ def main():
     past = [2022, 2023, 2024, 2025]
     allyrs = past + [2026]
 
-    section("1. Final Four pairing the dashboard assumes vs the real bracket")
+    section("1. Final Four pairing: the real bracket vs what the dashboard reads from the KenPom odds")
     for y, p in model["pairs"].items():
         print(f"{y}: real {p['real']}   dashboard {p['dashboard']}")
 
@@ -149,10 +149,9 @@ def main():
         ("ratings", "Pre-tournament ratings, no KenPom odds"),
         ("odds_noratings", "KenPom odds, no ratings"),
         ("shipped", "Dashboard as shipped: ratings + KenPom odds"),
-        ("shipped_truepairs", "  ... with the real Final Four pairing"),
         ("shipped_noprofile", "  ... without the profile adjustments"),
         ("kp_r64", "  ... with KenPom used in the first round too"),
-        ("kp100_noprofile_truepairs", "KenPom odds only, passed straight through"),
+        ("kp100_noprofile", "KenPom odds only, passed straight through"),
         ("kenpom_raw", "KenPom's own odds (no dashboard)"),
         ("ratings_table", "LEAK: end-of-season KenPom ratings, no odds"),
         ("shipped_table", "LEAK: end-of-season KenPom ratings + odds"),
@@ -166,8 +165,8 @@ def main():
     section("3. Head to head (difference in log loss per team; negative = first is better)")
     pairs = [
         ("shipped", "seeds", allyrs), ("shipped", "ratings", allyrs), ("shipped", "kenpom_raw", allyrs),
-        ("shipped_truepairs", "shipped", allyrs), ("shipped_noprofile", "shipped", allyrs),
-        ("kp_r64", "shipped", allyrs), ("kp100_noprofile_truepairs", "shipped_truepairs", allyrs),
+        ("shipped_noprofile", "shipped", allyrs),
+        ("kp_r64", "shipped", allyrs), ("kp100_noprofile", "shipped", allyrs),
         ("ratings_table", "ratings", past), ("shipped_table", "shipped", past),
     ]
     for a, b, yrs in pairs:
@@ -180,7 +179,6 @@ def main():
         ("ratings", "Ratings model alone, pre-tournament ratings", "bracket", allyrs),
         ("kenpom_raw", "KenPom's own odds", "final", allyrs),
         ("shipped", "Dashboard as shipped", "final", allyrs),
-        ("shipped_truepairs", "  ... with the real Final Four pairing", "final", allyrs),
         ("ratings_table", "LEAK 2022-25: end-of-season ratings model", "bracket", past),
         ("kenpom_raw", "KenPom's own odds, 2022-25 only", "final", past),
         ("ratings", "Ratings model alone, 2022-25 only", "bracket", past),
@@ -215,7 +213,7 @@ def main():
                 print(f"  {name:6} {b[2]:26} {r['n']:4} teams  ${r['price']:>8,.0f} paid  return {ret:+6.1%}  (made money in {r['won_years']} of {r['years']} auctions)")
 
     section("8. Buying every team sold at or under the max bid (115% of value)")
-    for run, label in [("seeds", "Seeds only"), ("ratings", "Pre-tournament ratings"), ("odds_noratings", "KenPom odds, no ratings"), ("shipped", "Dashboard as shipped"), ("shipped_truepairs", "  ... real Final Four pairing"), ("kenpom_raw", "KenPom's own odds")]:
+    for run, label in [("seeds", "Seeds only"), ("ratings", "Pre-tournament ratings"), ("odds_noratings", "KenPom odds, no ratings"), ("shipped", "Dashboard as shipped"), ("kenpom_raw", "KenPom's own odds")]:
         parts = []
         for room in ("jay", "danny"):
             sub = [a for a in which if a[1] == room]
@@ -230,7 +228,7 @@ def main():
         base.append(f"{room}: {paid / price - 1:+.1%}")
     print("For reference, buying every team seeded 1-15 (round winnings only): " + "   ".join(base))
 
-    section("12. Cheapest third vs dearest third of each auction, by price as a share of value")
+    section("9. Cheapest third vs dearest third of each auction, by price as a share of value")
     print("Within each auction the 60 teams seeded 1-15 are ranked by price / value and split in three.")
     for run, label in [("seeds", "Seeds only"), ("ratings", "Pre-tournament ratings"), ("odds_noratings", "KenPom odds, no ratings"), ("shipped", "Dashboard as shipped"), ("kenpom_raw", "KenPom's own odds")]:
         tot = [[0.0, 0.0] for _ in range(3)]
@@ -255,28 +253,15 @@ def main():
         exp = lambda run: sum(sum(runs[run][str(y)][key(s)]["final"]) for y, s in sl)
         print(f"{f'{lo}-{hi}':8}{len(sl):7}{sum(s['won'] for _, s in sl):9}{exp('seeds'):12.1f}{exp('ratings'):10.1f}{exp('shipped'):10.1f}{exp('kenpom_raw'):9.1f}")
 
-    section("11. How far the wrong Final Four pairing moves a team's value (round winnings, Jay's rules)")
-    for y in allyrs:
-        if "jay" not in seasons[y]["rooms"]:
-            continue
-        moves = []
-        for s in seasons[y]["slots"]:
-            a, b = value("shipped", y, "jay", s), value("shipped_truepairs", y, "jay", s)
-            if b >= 50:
-                moves.append((a / b - 1, s["seed"]))
-        moves.sort()
-        big = sum(1 for m, _ in moves if abs(m) >= 0.05)
-        print(f"  {y}: teams worth $50+: {len(moves)}; value off by 5% or more for {big}; range {moves[0][0]:+.0%} ({moves[0][1]}-seed) to {moves[-1][0]:+.0%} ({moves[-1][1]}-seed)")
-
-    section("9. 2026: the repository's teams file vs corrected inputs (Jay's room, final pot)")
+    section("11. 2026 check: data/teams_2026.csv against the KenPom files (Jay's room, final pot)")
     y = 2026
+    jay = seasons[y]["rooms"]["jay"]
     for s in seasons[y]["slots"]:
         if len(s["members"]) == 2:
-            repo = sum(runs["repo_file"]["2026"][key(s)]["final"][i] * seasons[y]["rooms"]["jay"]["pot"] * seasons[y]["rooms"]["jay"]["payouts"][ROUNDS[i]] for i in range(6))
-            fixed = value("shipped_table", y, "jay", s)
-            print(f"  First Four slot, {s['seed']}-seed {s['region']}: value ${repo:.0f} with the file as is, ${fixed:.0f} with both teams' odds added; sold for ${s['jay']['price']:.0f}")
-    print(f"  log loss per team, 2026: file as is {mean_loss('repo_file', [y]):.3f}; odds added {mean_loss('shipped_table', [y]):.3f}")
-
+            repo = sum(runs["repo_file"]["2026"][key(s)]["final"][i] * jay["pot"] * jay["payouts"][ROUNDS[i]] for i in range(6))
+            rebuilt = value("shipped_table", y, "jay", s)
+            print(f"  First Four slot, {s['seed']}-seed {s['region']}: value ${repo:.0f} from the teams file, ${rebuilt:.0f} rebuilt from the KenPom files; sold for ${s['jay']['price']:.0f}")
+    print(f"  log loss per team, 2026: teams file {mean_loss('repo_file', [y]):.3f}; rebuilt {mean_loss('shipped_table', [y]):.3f}")
 
 if __name__ == "__main__":
     main()

@@ -3,7 +3,7 @@
  * Run the dashboard's own model on each past season.
  *
  * The model code is everything in dashboard/calcutta_dashboard.jsx above the first UI
- * component. It is loaded as-is; three small text patches expose settings that are
+ * component (see load_model.js). It is loaded as-is; three small text patches expose settings that are
  * hard-coded there (the KenPom weight per round, the weight on the opponent-by-opponent
  * model, and the profile adjustments) so alternatives can be scored. With the default
  * settings the patched code gives the same numbers as the unpatched code, and this
@@ -16,39 +16,36 @@
  */
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
+const { loadModel, ROOT } = require("./load_model.js");
 
-const ROOT = path.resolve(__dirname, "..", "..");
 const WORK = path.join(ROOT, "data", "kenpom_history", "_work");
 const SHIPPED = { kpWeight: [0, 0.9, 0.7, 0.7, 0.7, 0.7], bracketWeight: 0.8, profile: true };
 
-function loadModel(patched) {
-  const src = fs.readFileSync(path.join(ROOT, "dashboard", "calcutta_dashboard.jsx"), "utf8");
-  const cut = src.indexOf("\nfunction HelpTip(");
-  if (cut < 0) throw new Error("Could not find where the model code ends in calcutta_dashboard.jsx");
-  let code = src.slice(0, cut);
-  if (patched) {
-    const patch = (re, to) => {
-      const n = (code.match(new RegExp(re.source, "g")) || []).length;
-      if (n !== 1) throw new Error(`Patch ${re} matched ${n} times; the model code has changed`);
-      code = code.replace(re, to);
-    };
-    const mix = (i) => `kenpomProbs[i] * __opts.kpWeight[${i}] + bp * (1 - __opts.kpWeight[${i}])`;
-    patch(/if \(i === 0\) return bp;/, `if (i === 0) return ${mix(0)};`);
-    patch(/if \(i === 1\) return kenpomProbs\[i\] \* 0\.9 \+ bp \* 0\.1;/, `if (i === 1) return ${mix(1)};`);
-    patch(/return kenpomProbs\[i\] \* 0\.7 \+ bp \* 0\.3;/, `return ${mix("i")};`);
-    patch(/const BRACKET_WEIGHT = 0\.80;/, "const BRACKET_WEIGHT = __opts.bracketWeight;");
-    patch(/if \(Math\.abs\(profileAdj - 1\.0\) > 0\.001\) \{/, "if (__opts.profile && Math.abs(profileAdj - 1.0) > 0.001) {");
-  }
-  const ctx = vm.createContext({ React: {}, console, __opts: { ...SHIPPED } });
-  const api = vm.runInContext(`${code}\n;({ getFieldModel, computeRawTeamModel, ROUND_NAMES });`, ctx);
-  return { api, ctx };
+/** Expose the three hard-coded settings. Each patch must match the model code exactly once. */
+function exposeSettings(code) {
+  const patch = (re, to) => {
+    const n = (code.match(new RegExp(re.source, "g")) || []).length;
+    if (n !== 1) throw new Error(`Patch ${re} matched ${n} times; the model code has changed`);
+    code = code.replace(re, to);
+  };
+  const mix = (i) => `kenpomProbs[i] * __opts.kpWeight[${i}] + bp * (1 - __opts.kpWeight[${i}])`;
+  patch(/if \(i === 0\) return bp;/, `if (i === 0) return ${mix(0)};`);
+  patch(/if \(i === 1\) return kenpomProbs\[i\] \* 0\.9 \+ bp \* 0\.1;/, `if (i === 1) return ${mix(1)};`);
+  patch(/return kenpomProbs\[i\] \* 0\.7 \+ bp \* 0\.3;/, `return ${mix("i")};`);
+  patch(/const BRACKET_WEIGHT = 0\.80;/, "const BRACKET_WEIGHT = __opts.bracketWeight;");
+  patch(/if \(Math\.abs\(profileAdj - 1\.0\) > 0\.001\) \{/, "if (__opts.profile && Math.abs(profileAdj - 1.0) > 0.001) {");
+  return code;
 }
 
-/** Team objects as the dashboard builds them from teams.csv. */
-function buildTeams(season, { ratings, odds, pairing }) {
+/**
+ * Team objects as the dashboard builds them from teams.csv.
+ * listed: the order the teams file lists the regions in. By default the real bracket order,
+ * so runs without KenPom odds pair the regions correctly too.
+ */
+function buildTeams(season, { ratings, odds, listed }) {
+  const order = listed || season.final_four_pairs.flat();
   const teams = season.slots.map((s) => {
-    const t = { name: s.name, seed: s.seed, region: s.region };
+    const t = { name: s.name, seed: s.seed, region: s.region, regionOrder: order.indexOf(s.region) };
     if (ratings) {
       const r = s[ratings];
       for (const k of ["rating", "adj_o", "adj_d", "adj_o_rank", "adj_d_rank", "adj_t", "luck"]) {
@@ -58,23 +55,10 @@ function buildTeams(season, { ratings, odds, pairing }) {
     if (odds) t.kenpom_probs = s.kp_odds.slice();
     return t;
   });
-  if (pairing === "true") {
-    // Order the regions so the pairs that really met in the Final Four are adjacent.
-    const order = season.final_four_pairs.flat();
-    teams.sort((a, b) => a.seed - b.seed || order.indexOf(a.region) - order.indexOf(b.region));
-  } else {
-    // What the dashboard does: seed, then name. The Final Four pairing it assumes follows
-    // from the order the four 1-seeds happen to sort in.
-    teams.sort((a, b) => a.seed - b.seed || a.name.localeCompare(b.name));
-  }
-  return teams;
+  return teams.sort((a, b) => a.seed - b.seed || a.name.localeCompare(b.name));
 }
 
-function assumedPairs(teams) {
-  const regions = [];
-  for (const t of teams) if (!regions.includes(t.region)) regions.push(t.region);
-  return [[regions[0], regions[1]], [regions[2], regions[3]]];
-}
+const pairKey = (order) => JSON.stringify([[order[0], order[1]].sort(), [order[2], order[3]].sort()].sort());
 
 function runField(model, teams, opts) {
   Object.assign(model.ctx.__opts, SHIPPED, opts || {});
@@ -94,9 +78,12 @@ function repoTeams2026() {
   const lines = fs.readFileSync(path.join(ROOT, "data", "teams_2026.csv"), "utf8").trim().split(/\r?\n/);
   const head = lines[0].split(",");
   const num = (v) => (v === undefined || v.trim() === "" ? null : parseFloat(v));
+  const fileOrder = [];
   const teams = lines.slice(1).map((line) => {
     const row = Object.fromEntries(line.split(",").map((v, i) => [head[i], v]));
-    const t = { name: row.name, seed: parseInt(row.seed, 10), region: row.region.toUpperCase() };
+    const region = row.region.toUpperCase();
+    if (!fileOrder.includes(region)) fileOrder.push(region);
+    const t = { name: row.name, seed: parseInt(row.seed, 10), region, regionOrder: fileOrder.indexOf(region) };
     for (const k of ["rating", "adj_o", "adj_d", "adj_o_rank", "adj_d_rank", "adj_t", "luck"]) {
       if (num(row[k]) != null) t[k] = num(row[k]);
     }
@@ -114,8 +101,6 @@ const RUNS = {
   ratings: { inputs: { ratings: "torvik_pre", odds: false } },
   // The dashboard as shipped, fed pre-tournament ratings and KenPom's pre-tournament odds.
   shipped: { inputs: { ratings: "torvik_pre", odds: true } },
-  // Same, with the regions paired as they really were in the Final Four.
-  shipped_truepairs: { inputs: { ratings: "torvik_pre", odds: true, pairing: "true" } },
   // KenPom odds with no ratings loaded.
   odds_noratings: { inputs: { ratings: null, odds: true } },
   // Ratings from the KenPom table files. For 2022-2025 these are end-of-season numbers,
@@ -128,7 +113,6 @@ const RUNS = {
   kp_r64_noprofile: { inputs: { ratings: "torvik_pre", odds: true }, opts: { kpWeight: [1, 0.9, 0.7, 0.7, 0.7, 0.7], profile: false } },
   kp100: { inputs: { ratings: "torvik_pre", odds: true }, opts: { kpWeight: [1, 1, 1, 1, 1, 1] } },
   kp100_noprofile: { inputs: { ratings: "torvik_pre", odds: true }, opts: { kpWeight: [1, 1, 1, 1, 1, 1], profile: false } },
-  kp100_noprofile_truepairs: { inputs: { ratings: "torvik_pre", odds: true, pairing: "true" }, opts: { kpWeight: [1, 1, 1, 1, 1, 1], profile: false } },
   ratings_noprofile: { inputs: { ratings: "torvik_pre", odds: false }, opts: { profile: false } },
 };
 for (const w of [0, 0.25, 0.5, 0.75, 0.9]) {
@@ -140,8 +124,8 @@ for (const bw of [0, 0.4, 0.6, 0.8, 1.0]) {
 
 function main() {
   const seasons = JSON.parse(fs.readFileSync(path.join(WORK, "seasons.json"), "utf8"));
-  const plain = loadModel(false);
-  const model = loadModel(true);
+  const plain = loadModel();
+  const model = loadModel({ transform: exposeSettings, globals: { __opts: { ...SHIPPED } } });
   const out = { runs: {}, pairs: {}, checks: [] };
 
   for (const season of seasons) {
@@ -156,10 +140,13 @@ function main() {
     out.checks.push(`${season.year}: patched vs unpatched model at shipped settings, largest difference ${worst.toExponential(1)}`);
     if (worst > 1e-12) throw new Error(`Patched model differs from the shipped one in ${season.year}`);
 
-    out.pairs[season.year] = {
-      real: season.final_four_pairs,
-      dashboard: assumedPairs(buildTeams(season, { ratings: null, odds: false })),
-    };
+    // The dashboard has to find the real Final Four pairing from the KenPom odds even
+    // when the teams file lists the regions in an order that pairs them wrongly.
+    const real = season.final_four_pairs.flat();
+    const wrongOrder = [real[0], real[2], real[1], real[3]];
+    const found = model.api.finalFourRegionOrder(buildTeams(season, { ratings: null, odds: true, listed: wrongOrder }));
+    out.pairs[season.year] = { real: season.final_four_pairs, dashboard: [[found[0], found[1]], [found[2], found[3]]] };
+    if (pairKey(found) !== pairKey(real)) throw new Error(`${season.year}: Final Four pairing not recovered from the KenPom odds`);
     for (const [runName, run] of Object.entries(RUNS)) {
       (out.runs[runName] ||= {})[season.year] = runField(model, buildTeams(season, run.inputs), run.opts);
     }
@@ -171,8 +158,7 @@ function main() {
   fs.writeFileSync(path.join(WORK, "model_out.json"), JSON.stringify(out));
   console.log(out.checks.join("\n"));
   for (const [y, p] of Object.entries(out.pairs)) {
-    const same = JSON.stringify(p.real.map((x) => [...x].sort()).sort()) === JSON.stringify(p.dashboard.map((x) => [...x].sort()).sort());
-    console.log(`${y}: Final Four pairs real ${JSON.stringify(p.real)}; dashboard assumes ${JSON.stringify(p.dashboard)} ${same ? "(same)" : "(DIFFERENT)"}`);
+    console.log(`${y}: Final Four pairs ${JSON.stringify(p.real)}; the dashboard reads the same from the KenPom odds`);
   }
   console.log(`Wrote model_out.json: ${Object.keys(out.runs).length} runs`);
 }

@@ -31,6 +31,8 @@ For a real auction, see [Full Setup](#full-setup-for-a-real-auction) below.
 | `teams_template.csv` | Example teams.csv showing all columns |
 | `kenpom_probs_template.csv` | Template for manual KenPom tournament probabilities |
 | `history_template.csv` | Template for past auction results |
+| `scripts/backtest/` | Backtest: runs the dashboard's model on past seasons and scores it (see [Backtest](#backtest-20222026)) |
+| `tests/` | Tests for the model and the data builder: `node --test tests/*.test.js` and `python -m unittest discover tests` |
 
 ---
 
@@ -62,6 +64,9 @@ Houston,1,South
 Duke,2,East
 ...
 ```
+
+- **First Four** — A First Four pair is one row, the two names joined with a slash: `Texas/NC State`. It is sold as one team.
+- **Region order** — List the regions so that the first two meet in the Final Four and the last two meet in the other semi-final. The data builder keeps this order in teams.csv. It only matters when no KenPom round odds are loaded: with them, the dashboard reads the pairing from the odds.
 
 ### Step 3: Run the data builder
 
@@ -154,7 +159,7 @@ Open `http://localhost:3000/calcutta_dashboard.html` in one tab, your AuctionPro
 | + adj_t | Trapezoid of Excellence check |
 | + luck | Luck discount / unlucky undervaluation boost |
 | + vegas_odds | Vegas tab comparison, disagreement alerts (not blended into EV) |
-| + kenpom_r64–champ | KenPom/bracket ensemble — biggest accuracy gain |
+| + kenpom_r64–champ | KenPom/bracket ensemble; the Final Four pairing is read from these odds |
 | + womens_win_prob | Women's championship bonus EV |
 | + torvik/kenpom raw values | Source disagreement flagging (optional cross-check) |
 | + history.csv | Seed-level buy/avoid verdicts, price ranges, market bias |
@@ -176,7 +181,8 @@ Each team gets a probability of reaching each tournament round (R64 through Cham
 **Source 2: KenPom Round Probabilities** (from `kenpom_r64` through `kenpom_champ`)
 - Cumulative P(reach each round) from KenPom's 1-million-simulation tournament model
 - Already accounts for specific bracket path, tempo adjustments, and full predictive model
-- The most accurate single source
+- Over 2022–2026 about as accurate as the ratings model on its own, not clearly better (see [Backtest](#backtest-20222026))
+- **First Four slots need both teams' odds added together.** KenPom lists the two teams separately, each with its own chance of winning a first-round game; the slot's chance is the sum, in every round column. Entering one team's odds, or their average, leaves the slot at about half its value. The data builder adds them for a bracket row written `Team A/Team B`, and the dashboard shows **Check your KenPom odds** when the first-round column does not add up to 32 winners
 
 Vegas odds are **not** blended into the EV calculation. They are displayed in the Vegas tab for comparison only.
 
@@ -186,11 +192,28 @@ When KenPom round probabilities are available, they are blended with the bracket
 
 | Round | Blend |
 |-------|-------|
-| R64 | 100% bracket model (our logistic model outperforms KenPom here) |
+| R64 | 100% bracket model (a tie with KenPom over 2022–2026: log loss 0.487 vs 0.491 per game) |
 | R32 | 90% KenPom / 10% bracket |
 | Sweet 16+ | 70% KenPom / 30% bracket |
 
 When KenPom probs are not available, the bracket model is used alone.
+
+### Backtest (2022–2026)
+
+`scripts/backtest/` runs the dashboard's own model code on each past tournament with what was known beforehand: KenPom's pre-tournament round odds, pre-tournament ratings (Barttorvik's daily archive, as no pre-tournament KenPom ratings were kept for 2022–2025), and the two rooms' sales and payouts.
+
+| Inputs | Log loss per team, 2022–2026 (lower is better) |
+|--------|------|
+| Seeds only | 1.077 |
+| Pre-tournament ratings, no KenPom odds | 1.056 |
+| Ratings + KenPom odds (the blend above) | 1.059 |
+| KenPom's own odds, unblended | 1.065 |
+
+- **What it shows** — Ratings and KenPom odds both beat seeds alone by a little; among themselves the three are within what five tournaments' noise allows. Nothing here justifies changing the blend, and nothing shows KenPom's odds adding accuracy on top of ratings
+- **In the auctions** — Ranking each auction's teams by price as a share of value, the cheapest third beat the dearest third in 7 of 9 auctions with the blend (9 of 9 with ratings only, 5 of 9 with seeds only). Teams bought above 130% of value returned −57% and made money in none of the nine
+- **Do not calibrate on end-of-season ratings** — A ratings table saved after the tournament already contains the tournament. On 2022–2025 it makes the ratings model score 1.041 instead of 1.093. Any ratings used to test the model must be dated before the first game
+- **Limits** — Five tournaments and nine auctions that share them. Values are taken at the final pot, bonuses are left out, and 16-seeds are left out of the auction figures because most of their value is the blowout bonus
+- **To rerun** — Put the KenPom files in `data/kenpom_history/` (not in the repository: it is paid subscriber data), then `python scripts/backtest/build_inputs.py`, `node scripts/backtest/run_model.js`, `python scripts/backtest/analyze.py`
 
 ### Stage 2: Profile Modifiers
 
@@ -496,6 +519,8 @@ Everything saves to localStorage automatically. If your browser crashes during t
 The dashboard is a single-file React app rendered via Babel in the browser. No server, no dependencies beyond CDN-hosted React and Babel.
 
 **Source of truth:** `dashboard/calcutta_dashboard.jsx`. The HTML is generated by `python scripts/build_dashboard.py`, which puts the JSX into `calcutta_dashboard.template.html`. Never edit the HTML directly; it is overwritten on every build. (The two files used to be kept in step by hand and drifted apart.)
+
+**Final Four pairing:** which regions meet in the Final Four comes from the KenPom round odds when they are loaded (the two regions in one half have chances of reaching the final that add up to 1), otherwise from the order teams.csv lists the regions in. It used to follow the alphabetical order of the 1-seeds' names, which matched the real bracket in none of the 2022–2026 tournaments; the effect on any team's value was 5% at most.
 
 **One winner per game:** each team's round probabilities are normalized across the field so every game, region and the title has exactly one winner (32 first-round winners … one champion). Without this the field's EV came to well over the pot and every max bid was inflated.
 
